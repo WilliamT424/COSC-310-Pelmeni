@@ -40,7 +40,25 @@ Install the required dependencies:
 
 ```bash
 pip install -r requirements.txt
+
 ```
+## Environment Configuration (JWT Authentication)
+
+Create a local environment file by copying .env.example:
+
+```bash
+cp .env.example .env
+
+```
+Generate a secure secret key:
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+
+```
+
+Open .env and replace replace_with_your_own_secret_key with the generated key:
+JWT_SECRET_KEY=your_generated_key_here
 
 ## Starting the Application
 
@@ -90,21 +108,7 @@ Base URL: `http://127.0.0.1:8000`. All request and response bodies are JSON. Err
 
 **Menu Item** — `id` (int, assigned by the server within its menu), `name` (non-empty string), `description` (string, default `""`), `price` (float, ≥ 0), `available` (bool, default `true`)
 
-**Customer** (response)
-
-| Field | Type | Rules |
-| --- | --- | --- |
-| `customerId` | int | Assigned by the server |
-| `name` | string | Non-empty |
-| `email` | string | Non-empty; unique across customer accounts |
-| `deliveryAddress` | `Address` | Required nested delivery address |
-| `status` | bool | `true` for an active account; `false` after deactivation |
-
-**Address** — `street`, `city`, `province`, `postal_code`, and `country` are required non-empty strings.
-
-**CustomerCreate** (request) — `name`, `email`, `street`, `city`, `province`, `postal_code`, and `country`. Address fields are submitted at the top level. The server assigns `customerId` and initializes `status` to `true`.
-
-**CustomerUpdate** (request) — any subset of `name`, `email`, `street`, `city`, `province`, `postal_code`, and `country`. Address fields remain top-level; omitted fields are unchanged. The response is a complete `Customer` object.
+**Order** (Milestone 2) — `orderId`, `customerId`, `restaurant_id`, `restaurant_name`, `deliveryAddress`, `items` (list of `{menu_item_id, menu_id, name, price, quantity}`, same shape as cart items), `subtotal`, `total`, `status` (`pending`), `created_at` (UTC ISO-8601). Item names and prices, the restaurant name and the delivery address are copied at checkout, so the order stays accurate if the menu, restaurant or customer changes later.
 
 ### Endpoints
 
@@ -122,73 +126,9 @@ Base URL: `http://127.0.0.1:8000`. All request and response bodies are JSON. Err
 | PATCH | `/restaurants/{restaurant_id}` | Update only the provided fields. Body: any of `name`, `rating`, `cuisine`, `deliveryTime`; the id cannot be changed and a provided field cannot be `null` | 200 + Restaurant | 404 not found, 422 invalid value |
 | POST | `/restaurants/{restaurant_id}/menus/{menu_id}/items` | Add a menu item. Body: `name`, `price`, optional `description`, `available` | 201 + Menu Item | 404 menu not found, 422 invalid item |
 | PATCH | `/restaurants/{restaurant_id}/menus/{menu_id}/items/{item_id}` | Update only the provided fields of a menu item | 200 + Menu Item | 404 menu or item not found, 422 invalid value |
-
-### Customer Account Endpoints
-
-These routes manage customer profiles. `customer_id` is the integer `customerId` assigned during registration. Authentication and authorization are not implemented; the customer ID is not a login credential.
-
-| Method | Path | Parameters and request body | Success response | Errors |
-| --- | --- | --- | --- | --- |
-| POST | `/customers` | JSON `CustomerCreate`; required fields: `name`, `email`, `street`, `city`, `province`, `postal_code`, `country` | 201 + `Customer` | 409 email already registered; 422 missing, empty, or invalid field |
-| GET | `/customers/{customer_id}` | Path: `customer_id` (integer customer ID) | 200 + `Customer` | 404 customer not found; 422 customer ID is not an integer |
-| PATCH | `/customers/{customer_id}` | Path: `customer_id`; JSON `CustomerUpdate` with one or more supported fields | 200 + updated `Customer` | 404 customer not found; 422 invalid ID or body field |
-| POST | `/customers/{customer_id}/deactivate` | Path: `customer_id`; no request body | 200 + deactivated `Customer` (`status: false`) | 404 customer not found; 422 customer ID is not an integer |
-
-Registration request example:
-
-```json
-{
-  "name": "Test Customer",
-  "email": "test@example.com",
-  "street": "123 Test Street",
-  "city": "Kelowna",
-  "province": "BC",
-  "postal_code": "V1Y 1A1",
-  "country": "Canada"
-}
-```
-
-Customer response example:
-
-```json
-{
-  "customerId": 6,
-  "name": "Test Customer",
-  "email": "test@example.com",
-  "deliveryAddress": {
-    "street": "123 Test Street",
-    "city": "Kelowna",
-    "province": "BC",
-    "postal_code": "V1Y 1A1",
-    "country": "Canada"
-  },
-  "status": true
-}
-```
-
-Update example (only the supplied field changes):
-
-```json
-{"city": "Vancouver"}
-```
-
-Representative error responses:
-
-```json
-{"detail": "Customer not found"}
-```
-
-```json
-{"detail": "Please update your existing account instead of creating a new one."}
-```
-
-Validation failures use HTTP 422 and FastAPI's standard `detail` array, for example a missing required field:
-
-```json
-{"detail": [{"loc": ["body", "email"], "msg": "Field required", "type": "missing"}]}
-```
-
-The browser frontend provides customer registration and profile editing. After registration, the **Customers** header link opens that customer's profile; the profile page can deactivate the account or log out of the local profile view. This is a frontend convenience, not authentication.
+| POST | `/customers/{customer_id}/checkout?restaurant_id=` | Check out the customer's cart for that restaurant: validates it against current restaurant/menu data, recalculates prices and the total, saves an order, then clears the cart (only after the order is saved) | 201 + Order | 404 customer (not found or inactive) or cart not found, 409 cart invalid (empty, bad quantity, restaurant/item missing, item unavailable) |
+| GET | `/orders/{order_id}` | One order | 200 + Order | 404 order not found |
+| GET | `/customers/{customer_id}/orders` | A customer's orders, oldest first, as `{"orders": [Order]}` (empty list if none) | 200 | |
 
 **Search filters** (query parameters on `GET /restaurants/search`, all optional):
 
