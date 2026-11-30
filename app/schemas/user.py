@@ -1,4 +1,9 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
+
+
+UserRole = Literal["customer", "restaurant-owner", "admin"]
 
 
 class Address(BaseModel):
@@ -8,24 +13,28 @@ class Address(BaseModel):
     postal_code: str = Field(min_length=1)
     country: str = Field(min_length=1)
 
-class Customer(BaseModel):
-    customerId: int
+
+class User(BaseModel):
+    userId: int
     name: str = Field(min_length=1)
     email: str = Field(min_length=1)
-    deliveryAddress: Address = Field(...)
-    status: bool = Field(...)
+    deliveryAddress: Address
+    status: bool
+    role: UserRole = "customer"
 
-class CustomerCreate(BaseModel):
 
+class UserCreate(BaseModel):
     name: str = Field(min_length=1)
     email: str = Field(min_length=1)
+    password: str = Field(min_length=8)
     street: str = Field(min_length=1)
     city: str = Field(min_length=1)
     province: str = Field(min_length=1)
     postal_code: str = Field(min_length=1)
     country: str = Field(min_length=1)
 
-class CustomerUpdate(BaseModel):
+
+class UserUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1)
     email: str | None = Field(default=None, min_length=1)
     street: str | None = Field(default=None, min_length=1)
@@ -33,4 +42,3 @@ class CustomerUpdate(BaseModel):
     province: str | None = Field(default=None, min_length=1)
     postal_code: str | None = Field(default=None, min_length=1)
     country: str | None = Field(default=None, min_length=1)
-

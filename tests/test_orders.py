@@ -1,9 +1,8 @@
-"""API contract tests for orders and historical order snapshots.
+"""API tests for order retrieval and historical order snapshots.
 
-The order implementation is not present yet. These tests follow the existing
-collection/detail REST pattern and use only isolated sample customer, restaurant,
-and menu data. Creating an order snapshots the selected menu item details and
-delivery address; later catalog changes must not rewrite that history.
+Tests use isolated sample user, restaurant, and menu data. Orders retain the
+customer-role user's ID and snapshot item details and delivery address at
+checkout, so later catalog or profile changes cannot rewrite that history.
 """
 
 from itertools import count
@@ -15,7 +14,7 @@ import main as api_module
 from app.repositories import menu_repositories
 import app.services.restaurant_services as restaurant_services
 from main import app
-from schemas.customer import Address, Customer
+from schemas.user import Address, User
 import app.services.order_services as order_services
 from app.dependencies.dependencies import get_current_user
 
@@ -36,9 +35,9 @@ def sample_menu_catalog(sample_menus):
 
 
 @pytest.fixture
-def sample_customer():
-    return Customer(
-        customerId=next(_CUSTOMER_IDS),
+def sample_user():
+    return User(
+        userId=next(_CUSTOMER_IDS),
         name="Order Test Customer",
         email="order-test@example.com",
         deliveryAddress=Address(
@@ -53,10 +52,10 @@ def sample_customer():
 
 
 @pytest.fixture
-def second_sample_customer(sample_customer):
-    return sample_customer.model_copy(
+def second_sample_user(sample_user):
+    return sample_user.model_copy(
         update={
-            "customerId": sample_customer.customerId + 1,
+            "userId": sample_user.userId + 1,
             "email": "second-order-test@example.com",
         }
     )
@@ -91,8 +90,8 @@ def client(
     monkeypatch,
     sample_restaurants,
     sample_menu_catalog,
-    sample_customer,
-    second_sample_customer,
+    sample_user,
+    second_sample_user,
     sample_orders,
 ):
     monkeypatch.setattr(
@@ -103,10 +102,10 @@ def client(
     )
     monkeypatch.setattr(
         api_module,
-        "retrieve_customer",
+        "get_user",
         lambda customer_id: {
-            customer.customerId: customer
-            for customer in (sample_customer, second_sample_customer)
+            user.userId: user
+            for user in (sample_user, second_sample_user)
         }.get(customer_id),
     )
 
@@ -123,7 +122,12 @@ def client(
         )
     )
 
-    app.dependency_overrides[get_current_user] = lambda: sample_customer
+    app.dependency_overrides[get_current_user] = lambda: {
+        "userId": sample_user.userId,
+        "customerId": sample_user.userId,
+        "role": "customer",
+        "status": True,
+    }
 
     with TestClient(app) as test_client:
         yield test_client

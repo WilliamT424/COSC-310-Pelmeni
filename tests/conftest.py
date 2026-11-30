@@ -51,20 +51,17 @@ def real_data_files_untouched():
     yield
     assert digest() == before, "A test modified a file in data/; tests must use temp copies"
 
-from auth_support import CASEY_EMAIL, MORGAN_EMAIL, bearer, sample_customers, token_for
+from auth_support import CASEY_EMAIL, MORGAN_EMAIL, bearer, sample_users, token_for
 
 @pytest.fixture
 def isolated_users(tmp_path, monkeypatch):
-    import importlib
     import json
 
-    customers_file = tmp_path / "customers.json"
-    customers_file.write_text(json.dumps(sample_customers()))
-    for module_name in ("app.repositories.customer_repositories", "repositories.customer_repositories"):
-        module = importlib.import_module(module_name)
-        for name in ("read_all_customers_json_file", "read_customer_json_file", "write_customer_json_file"):
-            monkeypatch.setattr(getattr(module, name), "__defaults__", (customers_file,))
-    yield customers_file
+    users_file = tmp_path / "users.json"
+    users_file.write_text(json.dumps(sample_users()))
+    from app.repositories import user_repositories
+    monkeypatch.setattr(user_repositories, "USERS_FILE", users_file)
+    yield users_file
 
 @pytest.fixture
 def auth_client(tmp_path, monkeypatch, sample_restaurants, sample_menus, isolated_users):

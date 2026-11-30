@@ -3,7 +3,7 @@
 ## Team name: 
   Pelmeni
 
-A food-delivery application with a FastAPI backend and a small browser frontend. The current implementation supports restaurant discovery and management, plus customer account registration, profile updates, and deactivation.
+A food-delivery application with a FastAPI backend and a small browser frontend. The implementation supports restaurant discovery and management, user accounts with role-based access, carts, checkout, and order history.
 
 ## Requirements:
 - Python 3.12
@@ -81,7 +81,9 @@ The frontend talks to the REST API on the same origin; restaurant and customer r
 
 **Restaurant features:** list, search and filter restaurants; view restaurant details, menus and menu items; create and update restaurants; add and update menu items.
 
-**Customer account features:** register, retrieve and update a customer profile, and deactivate an account. Authentication and authorization are not implemented. Shopping carts, checkout, orders and deliveries are also outside the current implementation.
+**User accounts:** register, retrieve and update a profile, and deactivate an account. Users have one of three roles: `customer`, `restaurant-owner`, or `admin`. Public registration always creates a `customer`; privileged roles are assigned by trusted server-side processes. JWT bearer authentication protects profile and customer commerce routes. Users can access their own profile, while admins can access any profile.
+
+**Customer commerce:** customers can create or retrieve a cart, add/update/remove items, clear a cart, check out, and retrieve order history. Cart prices and totals are calculated by the backend. The `/customers/{customer_id}/...` routes identify the customer-role user's `userId`. Orders retain `customerId` as a historical commerce field and snapshot item names, prices, restaurant name, and delivery address at checkout.
 
 The restaurant browsing flow is:
 
@@ -110,10 +112,24 @@ Base URL: `http://127.0.0.1:8000`. All request and response bodies are JSON. Err
 
 **Order** (Milestone 2) — `orderId`, `customerId`, `restaurant_id`, `restaurant_name`, `deliveryAddress`, `items` (list of `{menu_item_id, menu_id, name, price, quantity}`, same shape as cart items), `subtotal`, `total`, `status` (`pending`), `created_at` (UTC ISO-8601). Item names and prices, the restaurant name and the delivery address are copied at checkout, so the order stays accurate if the menu, restaurant or customer changes later.
 
+**User** — `userId`, `name`, `email`, `deliveryAddress`, `status`, and `role` (`customer`, `restaurant-owner`, or `admin`). Passwords are stored as hashes and are never included in user responses. `UserCreate` requires a password and profile/address fields; `UserUpdate` accepts partial profile/address fields and does not allow role changes.
+
 ### Endpoints
 
 | Method | Path | Description | Success | Errors |
 | --- | --- | --- | --- | --- |
+| POST | `/users` | Register a user. Body: `name`, `email`, `password`, and address fields; role is always `customer` | 201 + User | 409 email already registered, 422 invalid or missing field |
+| POST | `/auth/login` | Authenticate with `email` and `password`; returns a bearer access token | 200 + Token | 401 incorrect credentials |
+| GET | `/auth/me` | Return the authenticated user's ID, name, email, and role. Requires a bearer token | 200 | 401 missing, invalid, or inactive account |
+| GET | `/users/{user_id}` | Retrieve a user profile. Requires authentication; users can retrieve their own profile and admins can retrieve any profile | 200 + User | 401 unauthenticated, 403 forbidden, 404 user not found |
+| PATCH | `/users/{user_id}` | Partially update the user's profile/address. Requires authentication; role cannot be changed | 200 + User | 401 unauthenticated, 403 forbidden, 404 user not found, 422 invalid value |
+| POST | `/users/{user_id}/deactivate` | Deactivate the user's account without deleting its record | 200 + User | 401 unauthenticated, 403 forbidden, 404 user not found |
+| POST | `/customers/{customer_id}/cart?restaurant_id=` | Create a cart or return the existing cart for that customer and restaurant | 201 + Cart | 401 unauthenticated, 403 wrong user or role, 404 customer not found or inactive |
+| GET | `/customers/{customer_id}/cart?restaurant_id=` | Retrieve cart contents and backend-calculated subtotal and total | 200 + Cart | 401 unauthenticated, 403 wrong user or role, 404 customer not found or inactive |
+| POST | `/customers/{customer_id}/cart/items` | Add an item; body contains `restaurant_id`, `menu_id`, `menu_item_id`, and `quantity`; price is supplied by backend | 200 + Cart | 401 unauthenticated, 403 wrong user or role, 404 customer/item not found, 422 invalid quantity |
+| PATCH | `/customers/{customer_id}/cart/items/{menu_item_id}?restaurant_id=&menu_id=` | Update item quantity. Body: `quantity` | 200 + Cart | 401 unauthenticated, 403 wrong user or role, 404 cart/item not found, 422 invalid quantity |
+| DELETE | `/customers/{customer_id}/cart/items/{menu_item_id}?restaurant_id=&menu_id=` | Remove a menu item | 200 + Cart | 401 unauthenticated, 403 wrong user or role, 404 cart/item not found |
+| DELETE | `/customers/{customer_id}/cart?restaurant_id=` | Clear cart items while retaining the cart | 200 + Cart | 401 unauthenticated, 403 wrong user or role, 404 cart not found |
 | GET | `/` | Welcome message | 200 | |
 | GET | `/health` | Health check, returns `{"status": "healthy"}` | 200 | |
 | GET | `/restaurants` | All restaurants, as `{"restaurants": [Restaurant]}` | 200 | |
@@ -154,15 +170,15 @@ Every request follows `route → service → repository → JSON file`:
 | Layer | Location | Responsibility |
 | --- | --- | --- |
 | Routes | `app/main.py` | HTTP only: parameters, status codes, translating "not found" into 404 |
-| Services | `app/services/` | Business logic (search, id assignment, menu item rules, customer account operations). No FastAPI imports; "not found" is returned as `None` |
-| Repositories | `app/repositories/` | Reading and writing restaurant, menu, and customer JSON files |
+| Services | `app/services/` | Business logic for search, ID assignment, menu rules, user accounts, and commerce operations |
+| Repositories | `app/repositories/` | Reading and writing restaurant, menu, user, cart, and order JSON files |
 | Schemas | `app/schemas/` | Pydantic models for request and response data |
 
 ### Design decisions
 
-- **Server-assigned ids.** Restaurants, menu items, and customers get their id from the server. This keeps ids unique and stable and means the frontend does not choose ids.
-- **Customer account lifecycle.** Customer records remain in `customers.json` when deactivated; deactivation changes `status` to `false` rather than deleting profile history.
-- **Separate create, update and stored models.** `RestaurantCreate` has no `id`; `RestaurantUpdate` makes every field optional but rejects an explicit `null`. Menu item schemas enforce non-negative prices, while customer create and update schemas define the supported profile fields. Customer account updates are partial: omitted values remain unchanged.
+- **Server-assigned ids.** Restaurants, menu items, and users get their id from the server. This keeps ids unique and stable and means the frontend does not choose ids.
+- **User account lifecycle and roles.** User records remain in `users.json` when deactivated; deactivation changes `status` to `false` rather than deleting profile history. Roles are validated by the Pydantic model, and public registration assigns only the `customer` role.
+- **Separate create, update and stored models.** `RestaurantCreate` and `UserCreate` do not accept server-assigned IDs. Update schemas make supported fields optional; user updates are partial and omit roles, so users cannot change their own role.
 - **Atomic JSON writes.** Repositories save through `app/repositories/json_storage.py`, which writes a temporary file and then replaces the data file in one step. A crash mid-write can't leave a half-written data file.
 - **Menus stored separately, linked by `restaurant_id`.** Menus live in `data/menus.json` so restaurant and menu data can change independently. A restaurant with no menus returns `[]`; 404 means the restaurant itself doesn't exist.
 - **Testable file paths.** Repository file locations are resolved when called, so tests point them at temporary copies. A session-wide test fixture fails the run if any test modifies the committed files in `data/`.
@@ -174,7 +190,9 @@ Data is persisted as JSON and survives restarts:
 ```text
 data/restaurants.json   # restaurants
 data/menus.json         # menus and menu items, linked by restaurant_id
-data/customers.json     # customer profiles and delivery addresses
+data/users.json         # user profiles, roles, addresses, and password hashes
+data/carts.json         # active customer carts
+data/orders.json        # order history and checkout snapshots
 ```
 
 ## Running tests
@@ -185,7 +203,7 @@ Run the test suite with pytest:
 pytest
 ```
 
-The suite covers the health endpoint, restaurant list/search/details, menus and menu items, customer account operations (registration, retrieval, updates, and deactivation), invalid input and not-found cases, repository behaviour, persistence across restarts, and the frontend being served. Customer account tests exercise the service and repository layers. GitHub Actions (`.github/workflows/python-app.yml`) runs flake8 and pytest on pushes and pull requests to `main`.
+The suite covers restaurant and menu operations, user account services and repositories, cart and checkout workflows, order retrieval and status transitions, authentication and authorization, invalid input and not-found cases, persistence, and the frontend. GitHub Actions (`.github/workflows/python-app.yml`) runs flake8 and pytest on pushes and pull requests to `main`.
 
 ## Repository Structure
 
@@ -199,20 +217,20 @@ COSC-310-Pelmeni/
 ├── app/
 │   ├── repositories/
 │   │   ├── json_storage.py         # atomic JSON writer shared by the repositories
-│   │   ├── customer_repositories.py
+│   │   ├── user_repositories.py
 │   │   ├── menu_repositories.py
 │   │   └── restaurant_repositories.py
 │   ├── schemas/
-│   │   ├── customer.py
+│   │   ├── user.py
 │   │   ├── menu.py
 │   │   └── restaurant.py
 │   ├── services/
-│   │   ├── customer_services.py
+│   │   ├── user_services.py
 │   │   ├── menu_services.py
 │   │   └── restaurant_services.py
 │   └── main.py                     # FastAPI routes
 ├── data/
-│   ├── customers.json
+│   ├── users.json
 │   ├── menus.json
 │   └── restaurants.json
 ├── frontend/                       # basic client, served at /ui/
@@ -223,7 +241,7 @@ COSC-310-Pelmeni/
 │   └── team-agreement.md
 ├── tests/
 │   ├── conftest.py
-│   ├── test_customer_accounts.py
+│   ├── test_user_accounts.py
 │   ├── test_frontend.py
 │   ├── test_health.py
 │   ├── test_json_storage.py

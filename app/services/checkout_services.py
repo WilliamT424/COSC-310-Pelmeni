@@ -4,7 +4,7 @@ from app.repositories.cart_repository import get_cart
 from app.repositories.order_repository import read_orders_file, write_orders_file
 from app.schemas.order import Order
 from app.services.cart_services import calculate_cart_totals, clear_cart
-from app.services.customer_services import retrieve_customer
+from app.services.user_services import get_user
 from app.services.menu_services import list_menu_items
 from app.services.restaurant_services import get_restaurant
 
@@ -63,8 +63,8 @@ def checkout(customer_id: int, restaurant_id: int) -> dict:
     If anything fails before the order is saved the cart is left untouched.
     Raises a CheckoutError subclass when the checkout is refused.
     """
-    customer = retrieve_customer(customer_id)
-    if customer is None or not customer.status:
+    customer = get_user(customer_id)
+    if customer is None or customer.role != "customer" or not customer.status:
         raise CustomerNotFound(f"Customer {customer_id} not found or inactive")
 
     cart = get_cart(customer_id, restaurant_id)
@@ -81,7 +81,7 @@ def checkout(customer_id: int, restaurant_id: int) -> dict:
     orders = read_orders_file()
     order = Order(
         orderId=max((o["orderId"] for o in orders), default=0) + 1,
-        customerId=customer.customerId,
+        customerId=customer.userId,
         restaurant_id=restaurant["id"],
         restaurant_name=restaurant["name"],
         deliveryAddress=customer.deliveryAddress,

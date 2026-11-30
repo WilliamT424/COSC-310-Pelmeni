@@ -9,7 +9,9 @@ from app.services.checkout_services import CartNotFound, CustomerNotFound, Inval
 def checkout_state(monkeypatch):
     state = {
         "customer": SimpleNamespace(
+            userId=7,
             customerId=7,
+            role="customer",
             status=True,
             deliveryAddress={
                 "street": "123 Test Street",
@@ -42,7 +44,7 @@ def checkout_state(monkeypatch):
         "cleared": [],
     }
 
-    monkeypatch.setattr("app.services.checkout_services.retrieve_customer", lambda customer_id: state["customer"])
+    monkeypatch.setattr("app.services.checkout_services.get_user", lambda user_id: state["customer"])
     monkeypatch.setattr("app.services.checkout_services.get_cart", lambda customer_id, restaurant_id: state["cart"])
     monkeypatch.setattr("app.services.checkout_services.get_restaurant", lambda restaurant_id: state["restaurant"])
     monkeypatch.setattr(
@@ -99,7 +101,7 @@ def test_checkout_uses_next_order_id(checkout_state):
     assert len(checkout_state["orders"]) == 3
 
 
-@pytest.mark.parametrize("customer", [None, SimpleNamespace(customerId=7, status=False)])
+@pytest.mark.parametrize("customer", [None, SimpleNamespace(userId=7, customerId=7, role="customer", status=False)])
 def test_checkout_rejects_missing_or_inactive_customer(checkout_state, customer):
     checkout_state["customer"] = customer
     with pytest.raises(CustomerNotFound):

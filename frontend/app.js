@@ -1,5 +1,5 @@
 const view = document.getElementById("view");
-const customerTokenKey = "pelmeniCustomerToken";
+const userTokenKey = "pelmeniUserToken";
 
 // Small helpers -------------------------------------------------------------
 function el(tag, props = {}, ...children) {
@@ -127,8 +127,8 @@ function jsonRequest(method, body) {
 // Cart API functions --------------------------------------------------------
 
 async function getCustomerId() {
-  const customer = await PelmeniAuth.getCurrentUser();
-  return customer.customerId;
+  const user = await PelmeniAuth.getCurrentUser();
+  return user.userId;
 }
 
 async function getCart(restaurantId) {
@@ -509,20 +509,20 @@ async function formView(id) {
 }
 
 // Customer registration and account management ------------------------------
-async function customerApi(path, options, token = sessionStorage.getItem(customerTokenKey)) {
+async function userApi(path, options, token = sessionStorage.getItem(userTokenKey)) {
   const headers = new Headers(options?.headers);
   headers.set("Authorization", `Bearer ${token}`);
   try {
     return await api(path, { ...options, headers });
   } catch (err) {
-    if (err.status === 401 && sessionStorage.getItem(customerTokenKey) === token) {
-      sessionStorage.removeItem(customerTokenKey);
+    if (err.status === 401 && sessionStorage.getItem(userTokenKey) === token) {
+      sessionStorage.removeItem(userTokenKey);
     }
     throw err;
   }
 }
 
-function customerLoginForm(email) {
+function userLoginForm(email) {
   const message = el("p", { className: "error", role: "alert" });
   const form = el("form", { className: "edit" },
     field("Email", "email", "email", email, { required: true, autocomplete: "username" }),
@@ -534,7 +534,7 @@ function customerLoginForm(email) {
     e.preventDefault();
     try {
       const session = await api("/auth/login", jsonRequest("POST", Object.fromEntries(new FormData(form))));
-      sessionStorage.setItem(customerTokenKey, session.access_token);
+      sessionStorage.setItem(userTokenKey, session.access_token);
       if (view.contains(form)) await route();
     } catch (err) {
       message.textContent = err.message;
@@ -543,7 +543,7 @@ function customerLoginForm(email) {
   return form;
 }
 
-function customerRegistrationForm() {
+function userRegistrationForm() {
   const message = el("p", { className: "error" });
   const form = el("form", { className: "edit" },
     field("Name", "name", "text", "", { required: true }),
@@ -560,8 +560,8 @@ function customerRegistrationForm() {
   form.addEventListener("submit", async e => {
     e.preventDefault();
     try {
-      const saved = await api("/customers", jsonRequest("POST", Object.fromEntries(new FormData(form))));
-      if (view.contains(form)) showCustomerForms("Account created. Sign in to view your profile.", saved.email);
+      const saved = await api("/users", jsonRequest("POST", Object.fromEntries(new FormData(form))));
+      if (view.contains(form)) showUserForms("Account created. Sign in to view your profile.", saved.email);
     } catch (err) {
       message.textContent = err.message;
     }
@@ -569,7 +569,7 @@ function customerRegistrationForm() {
   return form;
 }
 
-function editableCustomerField(customerId, label, key, value, type = "text") {
+function editableUserField(userId, label, key, value, type = "text") {
   const display = el("span", { className: "account-value" }, value || "—");
   const editButton = el("button", {
     type: "button",
@@ -606,11 +606,11 @@ function editableCustomerField(customerId, label, key, value, type = "text") {
   editor.addEventListener("submit", async e => {
     e.preventDefault();
     try {
-      await customerApi(`/customers/${customerId}`, jsonRequest("PATCH", { [key]: input.value }));
+      await userApi(`/users/${userId}`, jsonRequest("PATCH", { [key]: input.value }));
       if (view.contains(editor)) await route();
     } catch (err) {
-      if (err.status === 401 && view.contains(editor)) {
-        showCustomerForms("Your session expired. Sign in again.");
+    if (err.status === 401 && view.contains(editor)) {
+        showUserForms("Your session expired. Sign in again.");
         return;
       }
       message.textContent = err.message;
@@ -622,61 +622,65 @@ function editableCustomerField(customerId, label, key, value, type = "text") {
   );
 }
 
-function showCustomerForms(message = "", email = "") {
+function showUserForms(message = "", email = "") {
   view.replaceChildren(
-    el("h2", {}, "Customer accounts"),
+    el("h2", {}, "User accounts"),
     ...(message ? [el("p", { role: "status" }, message)] : []),
-    el("h3", {}, "Sign in"), customerLoginForm(email),
-    el("h3", {}, "Create an account"), customerRegistrationForm(),
+    el("h3", {}, "Sign in"), userLoginForm(email),
+    el("h3", {}, "Create an account"), userRegistrationForm(),
   );
 }
 
-async function customerView() {
-  const token = sessionStorage.getItem(customerTokenKey);
+async function userView() {
+  const token = sessionStorage.getItem(userTokenKey);
   if (!token) {
-    showCustomerForms();
+    showUserForms();
     return;
   }
   const requestedHash = location.hash;
   try {
-    const { customerId } = await customerApi("/auth/me", undefined, token);
-    const customer = await customerApi(`/customers/${customerId}`, undefined, token);
-    if (location.hash === requestedHash && sessionStorage.getItem(customerTokenKey) === token) {
-      showCustomer(customer);
+    const { userId } = await userApi("/auth/me", undefined, token);
+    const user = await userApi(`/users/${userId}`, undefined, token);
+    if (location.hash === requestedHash && sessionStorage.getItem(userTokenKey) === token) {
+      showUser(user);
     }
   } catch (err) {
     if (location.hash !== requestedHash) return;
     if (err.status !== 401) throw err;
-    if (!sessionStorage.getItem(customerTokenKey)) showCustomerForms("Your session expired. Sign in again.");
+    if (!sessionStorage.getItem(userTokenKey)) showUserForms("Your session expired. Sign in again.");
   }
 }
 
-function showCustomer(customer) {
-  const id = customer.customerId;
-  const address = customer.deliveryAddress;
+function showUser(user) {
+  const id = user.userId;
+  const address = user.deliveryAddress;
   const profile = el("section", { className: "account-details" },
-    editableCustomerField(id, "Name", "name", customer.name),
-    editableCustomerField(id, "Email", "email", customer.email, "email"),
+    editableUserField(id, "Name", "name", user.name),
+    editableUserField(id, "Email", "email", user.email, "email"),
+    el("div", { className: "account-field" },
+      el("span", { className: "account-label" }, "Role:"),
+      el("span", { className: "account-value" }, user.role),
+    ),
     el("h4", {}, "Delivery address"),
-    editableCustomerField(id, "Street", "street", address.street),
-    editableCustomerField(id, "City", "city", address.city),
-    editableCustomerField(id, "Province", "province", address.province),
-    editableCustomerField(id, "Postal code", "postal_code", address.postal_code),
-    editableCustomerField(id, "Country", "country", address.country),
+    editableUserField(id, "Street", "street", address.street),
+    editableUserField(id, "City", "city", address.city),
+    editableUserField(id, "Province", "province", address.province),
+    editableUserField(id, "Postal code", "postal_code", address.postal_code),
+    editableUserField(id, "Country", "country", address.country),
   );
-  const statusText = el("p", { className: customer.status ? "ok" : "muted" },
-    customer.status ? "Account active" : "Account deactivated");
+  const statusText = el("p", { className: user.status ? "ok" : "muted" },
+    user.status ? "Account active" : "Account deactivated");
   const actions = [];
-  if (customer.status) {
+  if (user.status) {
     const deactivateButton = el("button", { type: "button" }, "Deactivate account");
     deactivateButton.addEventListener("click", async () => {
       try {
-        await customerApi(`/customers/${id}/deactivate`, { method: "PATCH" });
-        sessionStorage.removeItem(customerTokenKey);
-        if (view.contains(deactivateButton)) showCustomerForms("Your account was deactivated.");
+        await userApi(`/users/${id}/deactivate`, { method: "POST" });
+        sessionStorage.removeItem(userTokenKey);
+        if (view.contains(deactivateButton)) showUserForms("Your account was deactivated.");
       } catch (err) {
         if (err.status === 401 && view.contains(deactivateButton)) {
-          showCustomerForms("Your session expired. Sign in again.");
+          showUserForms("Your session expired. Sign in again.");
           return;
         }
         statusText.className = "error";
@@ -687,12 +691,12 @@ function showCustomer(customer) {
   }
   const logoutButton = el("button", { type: "button" }, "Log out");
   logoutButton.addEventListener("click", () => {
-    sessionStorage.removeItem(customerTokenKey);
-    showCustomerForms();
+    sessionStorage.removeItem(userTokenKey);
+    showUserForms();
   });
   actions.push(logoutButton);
   view.replaceChildren(
-    el("h2", {}, `Customer account #${customer.customerId}`),
+    el("h2", {}, `User account #${user.userId}`),
     statusText,
     el("h3", {}, "Profile"),
     profile,
@@ -859,7 +863,7 @@ function updateAuthNavigation() {
  
  
   try {
-      const customer = await PelmeniAuth.getCurrentUser();
+      const user = await PelmeniAuth.getCurrentUser();
  
  
       // Check whether the user navigated away
@@ -873,15 +877,18 @@ function updateAuthNavigation() {
  
  
       const name = document.createElement("p");
-      name.textContent = `Name: ${customer.name}`;
+      name.textContent = `Name: ${user.name}`;
  
  
       const email = document.createElement("p");
-      email.textContent = `Email: ${customer.email}`;
+      email.textContent = `Email: ${user.email}`;
  
  
-      const customerId = document.createElement("p");
-      customerId.textContent = `Customer ID: ${customer.customerId}`;
+      const userId = document.createElement("p");
+      userId.textContent = `User ID: ${user.userId}`;
+
+      const role = document.createElement("p");
+      role.textContent = `Role: ${user.role}`;
  
  
       const success = document.createElement("p");
@@ -907,7 +914,8 @@ function updateAuthNavigation() {
           title,
           name,
           email,
-          customerId,
+          userId,
+          role,
           success,
           accountLinks
       );
@@ -969,7 +977,7 @@ async function route() {
   try {
     if (parts.length === 0) await listView();
     else if (parts[0] === "new") await formView(null);
-    else if (parts[0] === "customers") await customerView();
+    else if (parts[0] === "users") await userView();
     else if (parts[0] === "restaurant" && parts[2] === "edit") await formView(parts[1]);
     else if (parts[0] === "restaurant") await detailView(parts[1]);
     else if (parts[0] === "login") loginView(); //login

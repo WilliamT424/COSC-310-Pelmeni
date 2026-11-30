@@ -1,17 +1,17 @@
 from typing import Annotated, Optional
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
-from fastapi import FastAPI, status, HTTPException, Query
+from fastapi import FastAPI, status, HTTPException, Query, Path as APIPath
 from app.services.order_services import retrieve_order, retrieve_customer_orders, update_order_status, OrderNotFound, InvalidOrderTransition
 from app.services.restaurant_services import create_restaurant_service, list_restaurants, get_restaurant, search_restaurants, update_restaurant_service
 from app.services.menu_services import list_menus_for_restaurant, list_menu_items, get_menu_item, add_menu_item, update_menu_item
 from app.services.checkout_services import checkout, CheckoutError, CustomerNotFound, CartNotFound
 from app.schemas.menu import menuItem, MenuItemCreate, MenuItemUpdate
 from app.schemas.restaurant import Restaurant, RestaurantCreate, RestaurantUpdate
-from app.schemas.customer import Customer, CustomerCreate, CustomerUpdate
-from app.services.customer_services import deactivate_customer, register_new_customer, retrieve_customer, update_customer
+from app.schemas.user import User, UserCreate, UserUpdate
+from app.services.user_services import deactivate_user, get_user, register_new_user, update_user
 from app.services.auth_services import authenticate_user, create_access_token
-from app.dependencies.dependencies import get_current_user, require_customer_ownership
+from app.dependencies.dependencies import get_current_user, require_customer_ownership, require_user_access
 from app.schemas.auth import LoginRequest, Token
 from app.schemas.cart import Cart, CartItemCreate, CartItemUpdate
 from app.schemas.order import Order, OrdersResponse
@@ -32,6 +32,73 @@ async def health(status_code: int = status.HTTP_200_OK):
 async def get_restaurants():
     data = list_restaurants()
     return {"restaurants": data}
+
+@app.get(
+    "/users/{user_id}",
+    response_model=User,
+    summary="Get a user",
+    description="Returns a user profile, role, delivery address, and account status.",
+    responses={404: {"description": "User not found"}},
+)
+async def get_user_route(
+    user_id: Annotated[int, APIPath(description="Server-assigned user ID.")],
+    current_user=Depends(require_user_access),
+):
+    user = get_user(user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+
+
+@app.post(
+    "/users",
+    status_code=201,
+    response_model=User,
+    summary="Create a user",
+    description="Creates a user with the customer role by default. The user ID is assigned by the server.",
+    responses={409: {"description": "An account with this email already exists"}, 422: {"description": "Invalid or incomplete user data"}},
+)
+async def create_user_route(new_user: UserCreate):
+    user = register_new_user(new_user)
+    if isinstance(user, str):
+        raise HTTPException(status_code=409, detail=user)
+    return user
+
+
+@app.patch(
+    "/users/{user_id}",
+    response_model=User,
+    summary="Update a user",
+    description="Updates provided user profile and delivery-address fields. The user's role cannot be changed through this route.",
+    responses={404: {"description": "User not found"}, 422: {"description": "Invalid user data"}},
+)
+async def update_user_route(
+    user_id: Annotated[int, APIPath(description="ID of the user to update.")],
+    updates: UserUpdate,
+    current_user=Depends(require_user_access),
+):
+    user = update_user(user_id, updates.model_dump(exclude_unset=True))
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+
+
+@app.post(
+    "/users/{user_id}/deactivate",
+    response_model=User,
+    summary="Deactivate a user",
+    description="Marks a user account inactive without deleting its record.",
+    responses={404: {"description": "User not found"}},
+)
+async def deactivate_user_route(
+    user_id: Annotated[int, APIPath(description="ID of the user to deactivate.")],
+    current_user=Depends(require_user_access),
+):
+    user = deactivate_user(user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+
 
 @app.get(
     "/restaurants/search",
@@ -86,66 +153,6 @@ async def get_single_menu_item(restaurant_id: int, menu_id: int, item_id: int):
     if item is None:
         raise HTTPException(status_code=404, detail="Menu item not found")
     return item
-
-@app.get(
-    "/customers/{customer_id}",
-    response_model=Customer,
-    summary="Get a customer",
-    description="Returns a customer profile, including their delivery address and account status. The customer ID is assigned by the server.",
-    responses={404: {"description": "Customer not found"}},
-)
-async def get_customer(
-    customer_id: Annotated[int, APIPath(description="Server-assigned customer ID.")],
-):
-    customer = retrieve_customer(customer_id)
-    if customer is None:
-        raise HTTPException(status_code=404, detail="Customer not found")
-    return customer
-
-@app.post(
-    "/customers",
-    status_code=201,
-    response_model=Customer,
-    summary="Create a customer",
-    description="Creates and persists a customer account. The customer ID is assigned by the server and email addresses must be unique.",
-    responses={409: {"description": "An account with this email already exists"}, 422: {"description": "Invalid or incomplete customer data"}},
-)
-async def create_customer(new_customer: CustomerCreate):
-    customer = register_new_customer(new_customer)
-    if isinstance(customer, str):
-        raise HTTPException(status_code=409, detail=customer)
-    return customer
-
-@app.patch(
-    "/customers/{customer_id}",
-    response_model=Customer,
-    summary="Update a customer",
-    description="Updates only the provided profile or delivery-address fields of an existing customer. Omitted fields keep their current values.",
-    responses={404: {"description": "Customer not found"}, 422: {"description": "Invalid customer data"}},
-)
-async def update_customer_route(
-    customer_id: Annotated[int, APIPath(description="ID of the customer to update.")],
-    updates: CustomerUpdate,
-):
-    customer = update_customer(customer_id, updates.model_dump(exclude_unset=True))
-    if customer is None:
-        raise HTTPException(status_code=404, detail="Customer not found")
-    return customer
-
-@app.post(
-    "/customers/{customer_id}/deactivate",
-    response_model=Customer,
-    summary="Deactivate a customer",
-    description="Marks an existing customer account inactive without deleting its record.",
-    responses={404: {"description": "Customer not found"}},
-)
-async def deactivate_customer_route(
-    customer_id: Annotated[int, APIPath(description="ID of the customer to deactivate.")],
-):
-    customer = deactivate_customer(customer_id)
-    if customer is None:
-        raise HTTPException(status_code=404, detail="Customer not found")
-    return customer
 
 @app.post(
     "/customers/{customer_id}/cart",
@@ -335,29 +342,30 @@ async def checkout_route(customer_id: int, restaurant_id: int, customer=Depends(
 @app.post("/auth/login", response_model=Token)
 def login(credentials: LoginRequest):
 
-    customer = authenticate_user(
+    user = authenticate_user(
         credentials.email,
         credentials.password
     )
 
-    if customer is None:
+    if user is None:
         raise HTTPException(
             status_code=401,
             detail="Incorrect email or password"
         )
 
-    token = create_access_token(customer["customerId"]) 
+    token = create_access_token(user["userId"])
     return {
         "access_token": token,
         "token_type": "bearer"
     }
 
 @app.get("/auth/me")
-def get_my_account(customer=Depends(get_current_user)):
+def get_my_account(user=Depends(get_current_user)):
     return {
-        "customerId": customer["customerId"],
-        "name": customer["name"],
-        "email": customer["email"]
+        "userId": user["userId"],
+        "name": user["name"],
+        "email": user["email"],
+        "role": user["role"],
     }
 
 @app.get(
