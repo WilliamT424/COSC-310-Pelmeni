@@ -167,3 +167,19 @@ def test_reprice_items_validates_all_cart_lines(checkout_state):
     with pytest.raises(InvalidCart, match="99 not found"):
         checkout(7, 101)
     assert_no_side_effects(checkout_state)
+
+
+def test_checkout_rejects_quantity_over_maximum(checkout_state):
+    checkout_state["cart"]["items"][0]["quantity"] = 100
+    with pytest.raises(InvalidCart, match="exceeds the maximum"):
+        checkout(7, 101)
+    assert_no_side_effects(checkout_state)
+
+
+def test_checkout_still_returns_saved_order_if_clearing_cart_fails(checkout_state, monkeypatch):
+    def failing_clear(customer_id, restaurant_id):
+        raise OSError("simulated clear failure")
+
+    monkeypatch.setattr("app.services.checkout_services.clear_cart", failing_clear)
+    order = checkout(7, 101)
+    assert checkout_state["orders"] == [order]

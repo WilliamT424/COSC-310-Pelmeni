@@ -354,14 +354,18 @@ def get_my_account(customer=Depends(get_current_user)):
     "/orders/{order_id}",
     response_model=Order,
     summary="Retrieve an order",
-    description="Returns a single order by its ID.",
-    responses={404: {"description": "Order not found"}},
+    description="Returns a single order by its ID. Only the customer who placed the order can retrieve it.",
+    responses={401: {"description": "Not authenticated"},
+               403: {"description": "The order belongs to another customer"},
+               404: {"description": "Order not found"}},
 )
-async def get_order_route(order_id: int):
+async def get_order_route(order_id: int, customer=Depends(get_current_user)):
     order = retrieve_order(order_id)
 
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    if order["customerId"] != customer["customerId"]:
+        raise HTTPException(status_code=403, detail="You cannot access another customer's order")
 
     return order
 

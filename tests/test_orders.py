@@ -86,7 +86,9 @@ def client(
         yield test_client
 
 
-def test_retrieving_unknown_order_returns_404(client):
+def test_retrieving_order_requires_authentication(client):
+    # Orders are private: an unauthenticated request is rejected before any lookup.
+    # (404 for an unknown order with a valid token is covered in test_checkout_integration.py)
     response = client.get("/orders/999999")
 
-    assert response.status_code == 404
+    assert response.status_code == 401
