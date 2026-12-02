@@ -123,7 +123,7 @@ def client(
         )
     )
 
-    app.dependency_overrides[get_current_user] = lambda: sample_customer
+    app.dependency_overrides[get_current_user] = lambda: {**sample_customer.model_dump(), "customerId": 600}
 
     with TestClient(app) as test_client:
         yield test_client

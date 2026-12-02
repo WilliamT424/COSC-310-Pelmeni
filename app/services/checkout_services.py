@@ -1,3 +1,5 @@
+import logging
+import threading
 from datetime import datetime, timezone
 
 from app.repositories.cart_repository import get_cart
@@ -9,6 +11,13 @@ from app.services.menu_services import list_menu_items
 from app.services.restaurant_services import get_restaurant
 
 ORDER_STATUS_PENDING = "pending"
+MAX_ITEM_QUANTITY = 99  # business rule: most units of a single menu item per order
+
+logger = logging.getLogger(__name__)
+
+# Checkout is read-modify-write on JSON files; serialize it so two requests can't
+# share an order id or both check out the same cart.
+_checkout_lock = threading.Lock()
 
 
 class CheckoutError(Exception):
@@ -40,6 +49,8 @@ def _reprice_items(cart: dict) -> list[dict]:
         quantity = line["quantity"]
         if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
             raise InvalidCart(f"Invalid quantity for menu item {line['menu_item_id']}")
+        if quantity > MAX_ITEM_QUANTITY:
+            raise InvalidCart(f"Quantity for menu item {line['menu_item_id']} exceeds the maximum of {MAX_ITEM_QUANTITY}")
         menu_items = list_menu_items(cart["restaurant_id"], line["menu_id"])
         item = next((i for i in menu_items or [] if i["id"] == line["menu_item_id"]), None)
         if item is None:
@@ -57,6 +68,11 @@ def _reprice_items(cart: dict) -> list[dict]:
 
 
 def checkout(customer_id: int, restaurant_id: int) -> dict:
+    with _checkout_lock:
+        return _checkout(customer_id, restaurant_id)
+
+
+def _checkout(customer_id: int, restaurant_id: int) -> dict:
     """Turn the customer's cart for a restaurant into a saved order.
 
     Order of operations matters: validate, reprice, save the order, and only then clear the cart.
@@ -95,5 +111,11 @@ def checkout(customer_id: int, restaurant_id: int) -> dict:
         orders.append(order)
         write_orders_file(orders)
 
-    clear_cart(customer_id, restaurant_id)  # only after the order is safely persisted
+    # Only after the order is safely persisted. The order is already saved, so a failure here must not
+    # report checkout as failed (the customer would retry and be charged twice); log it and return the order.
+    try:
+        clear_cart(customer_id, restaurant_id)
+    except Exception:
+        logger.exception("Order %s saved but cart for customer %s / restaurant %s could not be cleared",
+                         order["orderId"], customer_id, restaurant_id)
     return order
