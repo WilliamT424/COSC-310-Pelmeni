@@ -19,6 +19,8 @@ from app.services.cart_services import create_cart, get_customer_cart, add_item_
 from fastapi import Depends
 from app.schemas.delivery import Delivery, DeliveryProgress, DriverAssignment
 from app.services import delivery_services
+from app.services.reporting_services import get_most_ordered_items, get_order_counts_by_status, get_revenue_by_restaurant
+from app.schemas.reporting import MostOrderedItemsReport, OrderStatusReport, RevenueReport
 
 app = FastAPI()
 
@@ -430,6 +432,37 @@ def update_delivery_progress_route(order_id: int, progress: DeliveryProgress, cu
 @app.post("/orders/{order_id}/delivery/complete", response_model=Delivery, tags=["Delivery"])
 def complete_delivery_route(order_id: int, customer=Depends(get_current_user)):
     return _run_delivery_operation(delivery_services.complete_delivery, order_id, customer)
+
+@app.get(
+    "/reports/revenue-by-restaurant",
+    response_model=RevenueReport,
+    summary="Revenue by restaurant",
+    description="Returns revenue from delivered orders.",
+    tags=["Reporting"]
+)
+async def revenue_by_restaurant_route():
+    return {"revenue_by_restaurant": get_revenue_by_restaurant()}
+
+@app.get(
+    "/reports/most-ordered-items",
+    response_model=MostOrderedItemsReport,
+    summary="Most-ordered menu items",
+    description="Returns menu items ranked by ordered quantity.",
+    tags=["Reporting"]
+)
+async def most_ordered_items_route():
+    return {"most_ordered_items": get_most_ordered_items()}
+
+@app.get(
+    "/reports/orders-by-status",
+    response_model=OrderStatusReport,
+    summary="Order counts by status",
+    description="Returns the number of orders in each status.",
+    tags=["Reporting"]
+)
+async def orders_by_status_route():
+    return {"order_counts": get_order_counts_by_status()}
+
 
 
 # Basic frontend, served from the same origin as the API (open http://127.0.0.1:8000/ui/)
