@@ -77,3 +77,26 @@ def test_delivery_routes_require_authentication(auth_client):
     assert auth_client.patch(f"{path}/driver", json={"driver_id": 12}).status_code == 401
     assert auth_client.patch(f"{path}/status", json={"status": "out_for_delivery"}).status_code == 401
     assert auth_client.post(f"{path}/complete").status_code == 401
+
+
+def test_delivery_creation_failure_preserves_order_file(client, customer_headers, tmp_path, monkeypatch):
+    client.headers.update(customer_headers)
+
+    for status in ("confirmed", "preparing", "ready"):
+        response = client.patch(f"/orders/1/status?new_status={status}")
+        assert response.status_code == 200
+
+    orders_file = tmp_path / "orders.json"
+    original_orders = json.loads(orders_file.read_text())
+
+    def fail_order_save(orders):
+        raise OSError("simulated persistence failure")
+
+    monkeypatch.setattr(order_repository, "write_orders_file", fail_order_save)
+
+    response = client.post("/orders/1/delivery")
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Unable to save the delivery update."
+    assert json.loads(orders_file.read_text()) == original_orders
+    assert "delivery" not in json.loads(orders_file.read_text())[0]

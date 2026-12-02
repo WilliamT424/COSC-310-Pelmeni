@@ -95,3 +95,18 @@ def test_get_order_requires_authentication_and_ownership(casey, customer_headers
     assert casey.get(path).status_code == 401
     assert casey.get(path, headers=bearer(token_for(casey, MORGAN_EMAIL))).status_code == 403
     assert casey.get("/orders/999999", headers=customer_headers).status_code == 404
+
+def test_checkout_persistence_failure_returns_500_and_preserves_cart(casey, customer_headers, data_files, monkeypatch):
+    carts_file, orders_file = data_files
+
+    def fail_order_save(orders):
+        raise OSError("simulated persistence failure")
+
+    monkeypatch.setattr("app.services.checkout_services.write_orders_file", fail_order_save)
+
+    response = casey.post(CHECKOUT, headers=customer_headers)
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Unable to save the order. Your cart has not been cleared."
+    assert json.loads(orders_file.read_text()) == []
+    assert len(json.loads(carts_file.read_text())[0]["items"]) == 1
