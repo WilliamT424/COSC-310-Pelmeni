@@ -1,0 +1,79 @@
+import json
+
+import pytest
+
+from app.repositories import order_repository
+from auth_support import CASEY_ID
+
+
+@pytest.fixture
+def client(auth_client, isolated_users, tmp_path, monkeypatch):
+    customers = json.loads(isolated_users.read_text())
+    customer = next(customer for customer in customers if customer["customerId"] == CASEY_ID)
+    order = {
+        "orderId": 1,
+        "customerId": CASEY_ID,
+        "restaurant_id": 101,
+        "restaurant_name": "Test Bistro",
+        "deliveryAddress": customer["deliveryAddress"],
+        "items": [],
+        "subtotal": 10.0,
+        "total": 10.0,
+        "status": "pending",
+        "created_at": "2026-11-26T00:00:00+00:00",
+    }
+    orders_file = tmp_path / "orders.json"
+    orders_file.write_text(json.dumps([order]))
+    for name in ("read_orders_file", "write_orders_file", "get_order"):
+        monkeypatch.setattr(getattr(order_repository, name), "__defaults__", (orders_file,))
+    return auth_client
+
+
+def test_delivery_lifecycle(client, customer_headers):
+    client.headers.update(customer_headers)
+    delivery = "/orders/1/delivery"
+    assert client.get(delivery).status_code == 404
+    assert client.post(delivery).status_code == 409
+    for status in ("confirmed", "preparing", "ready"):
+        assert client.patch(f"/orders/1/status?new_status={status}").status_code == 200
+    assert client.patch("/orders/1/status?new_status=out_for_delivery").status_code == 409
+    assert client.post(delivery).status_code == 201
+    assert client.post(delivery).status_code == 409
+    assert client.post(f"{delivery}/complete").status_code == 409
+    progress = {"status": "out_for_delivery"}
+    assert client.patch(f"{delivery}/status", json=progress).status_code == 409
+    assert client.patch(f"{delivery}/driver", json={"driver_id": 0}).status_code == 422
+    assert client.patch(f"{delivery}/driver", json={"driver_id": 12}).json()["status"] == "assigned"
+    assert client.patch(f"{delivery}/status", json=progress).json()["status"] == "out_for_delivery"
+    assert client.get("/orders/1").json()["status"] == "out_for_delivery"
+    assert client.patch("/orders/1/status?new_status=delivered").status_code == 409
+    assert client.patch(f"{delivery}/driver", json={"driver_id": 13}).status_code == 409
+    assert client.post(f"{delivery}/complete").json()["status"] == "delivered"
+    assert client.post(f"{delivery}/complete").status_code == 200
+    assert client.get(delivery).json() == {"order_id": 1, "driver_id": 12, "status": "delivered"}
+
+    response = client.get("/orders/1")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "delivered"
+    assert response.json()["orderId"] == 1
+    assert response.json()["customerId"] == CASEY_ID
+
+
+def test_delivery_routes_hide_other_customers_orders(client, manager_headers):
+    client.headers.update(manager_headers)
+    path = "/orders/1/delivery"
+    assert client.get(path).status_code == 404
+    assert client.post(path).status_code == 404
+    assert client.patch(f"{path}/driver", json={"driver_id": 12}).status_code == 404
+    assert client.patch(f"{path}/status", json={"status": "out_for_delivery"}).status_code == 404
+    assert client.post(f"{path}/complete").status_code == 404
+
+
+def test_delivery_routes_require_authentication(auth_client):
+    path = "/orders/1/delivery"
+    assert auth_client.get(path).status_code == 401
+    assert auth_client.post(path).status_code == 401
+    assert auth_client.patch(f"{path}/driver", json={"driver_id": 12}).status_code == 401
+    assert auth_client.patch(f"{path}/status", json={"status": "out_for_delivery"}).status_code == 401
+    assert auth_client.post(f"{path}/complete").status_code == 401

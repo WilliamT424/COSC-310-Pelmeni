@@ -3,7 +3,7 @@ import threading
 from datetime import datetime, timezone
 
 from app.repositories.cart_repository import get_cart
-from app.repositories.order_repository import read_orders_file, write_orders_file
+from app.repositories.order_repository import order_file_lock, read_orders_file, write_orders_file
 from app.schemas.order import Order
 from app.services.cart_services import calculate_cart_totals, clear_cart
 from app.services.customer_services import retrieve_customer
@@ -94,21 +94,22 @@ def _checkout(customer_id: int, restaurant_id: int) -> dict:
     items = _reprice_items(cart)
     totals = calculate_cart_totals({"items": items})  # same calculation the cart uses, on current prices
 
-    orders = read_orders_file()
-    order = Order(
-        orderId=max((o["orderId"] for o in orders), default=0) + 1,
-        customerId=customer.customerId,
-        restaurant_id=restaurant["id"],
-        restaurant_name=restaurant["name"],
-        deliveryAddress=customer.deliveryAddress,
-        items=items,
-        subtotal=totals["subtotal"],
-        total=totals["total"],
-        status=ORDER_STATUS_PENDING,
-        created_at=datetime.now(timezone.utc).isoformat(),
-    ).model_dump()
-    orders.append(order)
-    write_orders_file(orders)
+    with order_file_lock:
+        orders = read_orders_file()
+        order = Order(
+            orderId=max((o["orderId"] for o in orders), default=0) + 1,
+            customerId=customer.customerId,
+            restaurant_id=restaurant["id"],
+            restaurant_name=restaurant["name"],
+            deliveryAddress=customer.deliveryAddress,
+            items=items,
+            subtotal=totals["subtotal"],
+            total=totals["total"],
+            status=ORDER_STATUS_PENDING,
+            created_at=datetime.now(timezone.utc).isoformat(),
+        ).model_dump()
+        orders.append(order)
+        write_orders_file(orders)
 
     # Only after the order is safely persisted. The order is already saved, so a failure here must not
     # report checkout as failed (the customer would retry and be charged twice); log it and return the order.
