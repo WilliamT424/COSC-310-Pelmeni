@@ -94,3 +94,12 @@ Purpose: Assist with developing test cases for customer accounts implementation,
 Influence: AI suggestions helped develop the tests, while the final tests were reviewed and incorporated into the project.
 Validation: Reviewed the tests, ran them, and verified that their results were consistent with the expected behavior
 PR or commit: PR #62
+
+Student: Gurnoor Chawla
+Artifact: app/main.py, app/schemas/delivery.py, app/services/delivery_services.py, app/repositories/delivery_repository.py, app/repositories/order_repository.py, app/services/order_services.py, app/services/checkout_services.py, tests/test_delivery.py, tests/test_orders.py, tests/test_authorization.py, pytest.ini
+Provenance label: AI-GENERATED
+AI tool: ChatGPT (Codex)
+Purpose: Implement delivery creation, driver assignment, retrieval, dispatch, and completion while keeping delivery and order statuses consistent.
+Influence: Used Codex to implement the delivery routes, schemas, service, and repository, and to store delivery state within the order record so both statuses can be saved atomically. Codex added a dedicated delivery test file and corrected the pytest import path for discovery outside the repository root.
+Validation: The blocking flake8 check passed. Local pytest on Python 3.12 reported 175 passed and 4 expected failures. The tests exercised the delivery lifecycle, order status synchronization, and access control. After the pytest configuration update, discovery from the parent directory collected 179 tests.
+PR or commit: Pending on feature/delivery-management

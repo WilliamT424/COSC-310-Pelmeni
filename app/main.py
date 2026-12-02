@@ -17,6 +17,8 @@ from app.schemas.cart import Cart, CartItemCreate, CartItemUpdate
 from app.schemas.order import Order, OrdersResponse
 from app.services.cart_services import create_cart, get_customer_cart, add_item_to_cart, update_cart_item, remove_cart_item, clear_cart
 from fastapi import Depends
+from app.schemas.delivery import Delivery, DeliveryProgress, DriverAssignment
+from app.services import delivery_services
 
 app = FastAPI()
 
@@ -377,7 +379,7 @@ async def get_customer_orders_route(customer_id: int, customer=Depends(require_c
 
     return {"orders": orders}
 
-@app.patch("/orders/{order_id}/status")
+@app.patch("/orders/{order_id}/status", response_model=Order)
 async def update_order_status_route(order_id: int, new_status: str, current_user=Depends(get_current_user)):
     try:
         return update_order_status(order_id, new_status)
@@ -385,6 +387,40 @@ async def update_order_status_route(order_id: int, new_status: str, current_user
         raise HTTPException(status_code=404, detail=str(error))
     except InvalidOrderTransition as error:
         raise HTTPException(status_code=409, detail=str(error))
+
+def _run_delivery_operation(operation, order_id: int, customer: dict, *args):
+    try:
+        return operation(order_id, customer["customerId"], *args)
+    except delivery_services.DeliveryNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except delivery_services.InvalidDeliveryTransition as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@app.post("/orders/{order_id}/delivery", response_model=Delivery, status_code=201, tags=["Delivery"])
+def create_delivery_route(order_id: int, customer=Depends(get_current_user)):
+    return _run_delivery_operation(delivery_services.create_delivery, order_id, customer)
+
+
+@app.get("/orders/{order_id}/delivery", response_model=Delivery, tags=["Delivery"])
+def retrieve_delivery_route(order_id: int, customer=Depends(get_current_user)):
+    return _run_delivery_operation(delivery_services.retrieve_delivery, order_id, customer)
+
+
+@app.patch("/orders/{order_id}/delivery/driver", response_model=Delivery, tags=["Delivery"])
+def assign_driver_route(order_id: int, assignment: DriverAssignment, customer=Depends(get_current_user)):
+    return _run_delivery_operation(delivery_services.assign_driver, order_id, customer, assignment.driver_id)
+
+
+@app.patch("/orders/{order_id}/delivery/status", response_model=Delivery, tags=["Delivery"])
+def update_delivery_progress_route(order_id: int, progress: DeliveryProgress, customer=Depends(get_current_user)):
+    return _run_delivery_operation(delivery_services.update_delivery_progress, order_id, customer, progress.status)
+
+
+@app.post("/orders/{order_id}/delivery/complete", response_model=Delivery, tags=["Delivery"])
+def complete_delivery_route(order_id: int, customer=Depends(get_current_user)):
+    return _run_delivery_operation(delivery_services.complete_delivery, order_id, customer)
+
 
 # Basic frontend, served from the same origin as the API (open http://127.0.0.1:8000/ui/)
 app.mount("/ui", StaticFiles(directory=Path(__file__).resolve().parent.parent / "frontend", html=True), name="ui")

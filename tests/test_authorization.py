@@ -97,7 +97,8 @@ def _write_route_params():
 @pytest.mark.parametrize("method, path", list(_write_route_params()))
 def test_every_write_route_requires_authentication(auth_client, method, path):
     concrete_path = (path.replace("{restaurant_id}", "101").replace("{menu_id}", "1")
-                     .replace("{item_id}", "1").replace("{customer_id}", str(CASEY_ID)))
+                     .replace("{item_id}", "1").replace("{order_id}", "1")
+                     .replace("{customer_id}", str(CASEY_ID)))
     assert send(auth_client, method, concrete_path, {}).status_code == 401, f"{method} {path} is not protected"
 
 def test_write_route_discovery_finds_all_known_operations():
