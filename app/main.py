@@ -323,6 +323,8 @@ async def checkout_route(customer_id: int, restaurant_id: int, customer=Depends(
         raise HTTPException(status_code=404, detail=str(error))
     except CheckoutError as error:
         raise HTTPException(status_code=409, detail=str(error))
+    except OSError as error:
+        raise HTTPException(status_code=500, detail="Unable to save the order. Your cart has not been cleared.") from error
 
 @app.post("/auth/login", response_model=Token)
 def login(credentials: LoginRequest):
@@ -391,6 +393,8 @@ async def update_order_status_route(order_id: int, new_status: str, current_user
         raise HTTPException(status_code=404, detail=str(error))
     except InvalidOrderTransition as error:
         raise HTTPException(status_code=409, detail=str(error))
+    except OSError as error:
+        raise HTTPException(status_code=500, detail="Unable to save the order update.") from error
 
 def _run_delivery_operation(operation, order_id: int, customer: dict, *args):
     try:
@@ -399,6 +403,8 @@ def _run_delivery_operation(operation, order_id: int, customer: dict, *args):
         raise HTTPException(status_code=404, detail=str(error)) from error
     except delivery_services.InvalidDeliveryTransition as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    except OSError as error:
+        raise HTTPException(status_code=500, detail="Unable to save the delivery update.") from error
 
 
 @app.post("/orders/{order_id}/delivery", response_model=Delivery, status_code=201, tags=["Delivery"])

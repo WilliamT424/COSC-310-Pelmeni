@@ -235,3 +235,15 @@ COSC-310-Pelmeni/
 ├── README.md
 └── requirements.txt
 ```
+
+### Failure Handling and Persistence Consistency
+
+The application uses JSON files instead of database transactions. The following strategies help prevent partial or inconsistent updates:
+
+- **Atomic writes:** `atomic_write_json()` writes data to a temporary file and replaces the original using `os.replace()`. If writing or replacement fails, the original file is preserved.
+- **Checkout:** The application validates the customer, cart, restaurant, and menu items before saving an order. The order is saved before the cart is cleared. If saving the order fails, the cart remains unchanged and the API returns HTTP 500.
+- **Cart clearing failure:** If the order is saved but clearing the cart fails, the application logs the error and still returns the saved order. This avoids treating an already completed checkout as unsuccessful and potentially creating duplicate orders on retry.
+- **Order and delivery updates:** Order status and delivery changes are saved through the order repository. Delivery information and order status are stored in the same JSON file and written together using atomic replacement. If saving fails, the API returns HTTP 500 and the original file remains unchanged.
+- **Failure testing:** Tests simulate persistence failures during checkout, order-status updates, and delivery creation. They verify that existing data is preserved and appropriate API errors are returned.
+
+**Known limitations:** Atomic file replacement does not provide full database transaction guarantees. Checkout updates two separate files (orders and carts), so an order may be saved even if the subsequent cart-clearing operation fails. File locks coordinate operations within the application but do not provide cross-process transaction guarantees.

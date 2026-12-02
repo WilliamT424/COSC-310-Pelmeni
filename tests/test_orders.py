@@ -193,3 +193,30 @@ def test_delivered_order_remains_retrievable(client, sample_orders):
     assert response.json()["status"] == "delivered"
     assert response.json()["orderId"] == 1
     assert response.json()["customerId"] == 600
+
+
+def test_order_status_persistence_failure_preserves_original_file(
+    client, sample_orders, tmp_path, monkeypatch
+):
+    import json
+
+    from app.repositories import order_repository
+
+    orders_file = tmp_path / "orders.json"
+    original_orders = [dict(order) for order in sample_orders]
+    orders_file.write_text(json.dumps(original_orders))
+
+    def read_orders():
+        return json.loads(orders_file.read_text())
+
+    def fail_order_save(orders):
+        raise OSError("simulated persistence failure")
+
+    monkeypatch.setattr(order_services, "read_orders_file", read_orders)
+    monkeypatch.setattr(order_services, "write_orders_file", fail_order_save)
+
+    response = client.patch("/orders/1/status?new_status=confirmed")
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Unable to save the order update."
+    assert json.loads(orders_file.read_text()) == original_orders
