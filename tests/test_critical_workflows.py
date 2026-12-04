@@ -215,6 +215,18 @@ def test_totals_are_rounded_to_cents(api):
     assert api.post(CHECKOUT).json()["total"] == 0.3
 
 
+def test_cart_and_checkout_follow_a_menu_price_change(api):
+    add_to_cart(api, quantity=1)
+    edit_item(api, BURGER, price=20.0, name="Renamed Burger")
+
+    for cart in (api.get(f"{CART}{CART_QUERY}").json(), api.post(f"{CART}{CART_QUERY}").json(),
+                 add_to_cart(api, quantity=1).json()):
+        assert (cart["items"][0]["name"], cart["items"][0]["price"]) == ("Renamed Burger", 20.0)
+        assert cart["total"] == 20.0 * cart["items"][0]["quantity"]
+
+    assert api.post(CHECKOUT).json()["total"] == 40.0
+
+
 def test_checkout_ignores_a_tampered_cart_price(api, data_files):
     add_to_cart(api, quantity=2)
     carts = read(data_files["carts"])
