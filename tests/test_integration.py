@@ -4,7 +4,8 @@ from decimal import Decimal
 
 import pytest
 
-from auth_support import CASEY_ID, CUSTOMER_PATH
+from app.repositories.menu_repositories import write_menus_file
+from auth_support import CASEY_ID, CUSTOMER_PATH, PASSWORD, bearer, login, token_for
 from test_critical_workflows import (
     BURGER,
     CART,
@@ -137,3 +138,73 @@ def test_checkout_can_be_retried_after_a_save_failure(api, data_files, monkeypat
     assert retry.status_code == 201
     assert retry.json()["items"][0]["quantity"] == 2
     assert read(data_files["orders"]) == [retry.json()]
+
+
+def test_checkout_only_clears_the_selected_restaurant_cart(api, data_files, sample_menus, tmp_path):
+    second_restaurant = 102
+    second_item = {"id": BURGER, "name": "Diner Burger", "price": 6.25, "available": True}
+    second_menu = {
+        "id": 1, "restaurant_id": second_restaurant, "name": "Diner Menu", "items": [second_item],
+    }
+    write_menus_file([*sample_menus, second_menu], file_path=tmp_path / "menus.json")
+
+    assert add_to_cart(api, quantity=2).status_code == 200
+    second_cart = api.post(f"{CART}/items", json={
+        "restaurant_id": second_restaurant, "menu_id": 1, "menu_item_id": BURGER, "quantity": 3,
+    })
+    assert second_cart.status_code == 200
+    assert second_cart.json()["total"] == 18.75
+
+    first_order = api.post(CHECKOUT)
+    assert first_order.status_code == 201
+    assert first_order.json()["restaurant_id"] == RESTAURANT_ID
+    assert first_order.json()["total"] == 19.98
+    remaining_cart = api.get(CART, params={"restaurant_id": second_restaurant})
+    assert remaining_cart.status_code == 200
+    assert remaining_cart.json()["items"] == second_cart.json()["items"]
+
+    second_order = api.post(f"/customers/{CASEY_ID}/checkout", params={"restaurant_id": second_restaurant})
+    assert second_order.status_code == 201
+    assert second_order.json()["restaurant_id"] == second_restaurant
+    assert second_order.json()["items"] == second_cart.json()["items"]
+    assert second_order.json()["total"] == 18.75
+    assert read(data_files["orders"]) == [first_order.json(), second_order.json()]
+
+
+def test_new_customer_can_order_then_loses_checkout_access_on_deactivation(auth_client, data_files):
+    email = "new-customer@example.com"
+    registration = auth_client.post("/customers", json={
+        "name": "New Customer",
+        "email": email,
+        "password": PASSWORD,
+        "street": "23 Market Street",
+        "city": "Kelowna",
+        "province": "BC",
+        "postal_code": "V1Y 2A1",
+        "country": "Canada",
+    })
+    assert registration.status_code == 201
+    customer = registration.json()
+    account = CUSTOMER_PATH.format(customer_id=customer["customerId"])
+    headers = bearer(token_for(auth_client, email))
+    checkout_params = {"restaurant_id": RESTAURANT_ID}
+    cart_item = {**checkout_params, "menu_id": 1, "menu_item_id": BURGER, "quantity": 1}
+
+    assert auth_client.post(f"{account}/cart/items", json=cart_item, headers=headers).status_code == 200
+    order = auth_client.post(f"{account}/checkout", params=checkout_params, headers=headers)
+    assert order.status_code == 201
+    assert order.json()["customerId"] == customer["customerId"]
+    assert order.json()["deliveryAddress"] == customer["deliveryAddress"]
+
+    assert auth_client.post(f"{account}/cart/items", json=cart_item, headers=headers).status_code == 200
+    carts_before = read(data_files["carts"])
+    deactivation = auth_client.patch(f"{account}/deactivate", headers=headers)
+    assert deactivation.status_code == 200
+    assert deactivation.json()["status"] is False
+    assert login(auth_client, email).status_code == 401
+
+    rejected = auth_client.post(f"{account}/checkout", params=checkout_params, headers=headers)
+    assert rejected.status_code == 401
+    assert rejected.json()["detail"] == "Account is inactive"
+    assert read(data_files["carts"]) == carts_before
+    assert read(data_files["orders"]) == [order.json()]
