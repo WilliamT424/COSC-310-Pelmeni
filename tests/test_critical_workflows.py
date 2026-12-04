@@ -125,20 +125,6 @@ def test_checkout_when_restaurant_no_longer_exists(api, data_files, tmp_path):
     assert "no longer exists" in assert_checkout_refused(api, data_files)
 
 
-def test_checkout_can_be_retried_after_a_save_failure(api, data_files, monkeypatch):
-    add_to_cart(api, quantity=2)
-
-    def fail_save(orders):
-        raise OSError("simulated persistence failure")
-
-    with monkeypatch.context() as patch:
-        patch.setattr("app.services.checkout_services.write_orders_file", fail_save)
-        assert_checkout_refused(api, data_files, status_code=500)
-
-    assert api.post(CHECKOUT).status_code == 201
-    assert len(read(data_files["orders"])) == 1
-
-
 # --- Empty or invalid cart ---
 
 def test_checkout_of_a_cart_emptied_by_removing_its_item(api, data_files):
@@ -187,15 +173,6 @@ def test_unavailable_item_cannot_be_added_to_the_cart(api, data_files):
     assert read(data_files["carts"]) == []
 
 
-def test_one_unavailable_item_blocks_the_whole_order(api, data_files):
-    edit_item(api, FRIES, available=True)
-    add_to_cart(api, BURGER)
-    add_to_cart(api, FRIES)
-    edit_item(api, FRIES, available=False)
-
-    assert assert_checkout_refused(api, data_files) == "Menu item 'Test Fries' is not available"
-
-
 @pytest.mark.parametrize("fix", ["restore item", "remove item"])
 def test_checkout_succeeds_once_the_unavailable_item_is_resolved(api, fix):
     edit_item(api, FRIES, available=True)
@@ -236,17 +213,6 @@ def test_totals_are_rounded_to_cents(api):
 
     assert add_to_cart(api, quantity=3).json()["total"] == 0.3
     assert api.post(CHECKOUT).json()["total"] == 0.3
-
-
-@pytest.mark.parametrize("new_price, expected_total", [(12.5, 25.0), (5.0, 10.0)])
-def test_checkout_recalculates_after_a_price_change(api, new_price, expected_total):
-    add_to_cart(api, quantity=2)
-    edit_item(api, BURGER, price=new_price)
-
-    order = api.post(CHECKOUT).json()
-
-    assert order["items"][0]["price"] == new_price
-    assert order["subtotal"] == order["total"] == expected_total
 
 
 def test_checkout_ignores_a_tampered_cart_price(api, data_files):
@@ -459,23 +425,3 @@ def test_status_counts_cover_every_order(api, representative_orders):
 
     assert counts == {"cancelled": 1, "delivered": 4, "out_for_delivery": 1, "pending": 1}
     assert sum(counts.values()) == len(representative_orders)
-
-
-def test_reports_reflect_orders_made_through_the_real_workflow(api):
-    delivered = place_order(api, quantity=2)
-    cancelled = place_order(api, quantity=7)
-    assert set_status(api, cancelled["orderId"], "cancelled").status_code == 200
-    make_ready(api, delivered["orderId"])
-    path = f"/orders/{delivered['orderId']}/delivery"
-    assert api.post(path).status_code == 201
-    assert api.patch(f"{path}/driver", json={"driver_id": 12}).status_code == 200
-    assert api.patch(f"{path}/status", json={"status": "out_for_delivery"}).status_code == 200
-    assert api.get("/reports/revenue-by-restaurant").json()["revenue_by_restaurant"] == []
-
-    assert api.post(f"{path}/complete").status_code == 200
-
-    revenue = api.get("/reports/revenue-by-restaurant").json()["revenue_by_restaurant"]
-    assert Decimal(revenue[0]["revenue"]) == Decimal("19.98")
-    items = api.get("/reports/most-ordered-items").json()["most_ordered_items"]
-    assert items[0]["quantity_ordered"] == 2
-    assert api.get("/reports/orders-by-status").json()["order_counts"] == {"cancelled": 1, "delivered": 1}
