@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class menuItem(BaseModel):
@@ -28,3 +28,10 @@ class MenuItemUpdate(BaseModel):
     description: str | None = None
     price: float | None = Field(default=None, ge=0)
     available: bool | None = None
+
+    @model_validator(mode="after")
+    def provided_fields_must_not_be_null(self):
+        for field in self.model_fields_set:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self

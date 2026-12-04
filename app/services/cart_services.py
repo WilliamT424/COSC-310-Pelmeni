@@ -1,6 +1,11 @@
 from app.repositories.cart_repository import read_carts_file, write_carts_file, generate_cart_id
 from app.services.menu_services import get_menu_item
 from app.services.customer_services import retrieve_customer
+from app.services.restaurant_services import get_restaurant
+
+
+class RestaurantNotFound(Exception):
+    pass
 
 
 def _is_active_customer(customer_id: int) -> bool:
@@ -31,9 +36,12 @@ def _new_cart(customer_id: int, restaurant_id: int | None) -> dict:
     }
 
 
-def create_cart(customer_id: int, restaurant_id: int | None = None):
+def create_cart(customer_id: int, restaurant_id: int):
     if not _is_active_customer(customer_id):
         return None
+
+    if get_restaurant(restaurant_id) is None:
+        raise RestaurantNotFound(f"Restaurant {restaurant_id} not found")
 
     carts = read_carts_file()
 

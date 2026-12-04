@@ -246,4 +246,15 @@ The application uses JSON files instead of database transactions. The following 
 - **Order and delivery updates:** Order status and delivery changes are saved through the order repository. Delivery information and order status are stored in the same JSON file and written together using atomic replacement. If saving fails, the API returns HTTP 500 and the original file remains unchanged.
 - **Failure testing:** Tests simulate persistence failures during checkout, order-status updates, and delivery creation. They verify that existing data is preserved and appropriate API errors are returned.
 
-**Known limitations:** Atomic file replacement does not provide full database transaction guarantees. Checkout updates two separate files (orders and carts), so an order may be saved even if the subsequent cart-clearing operation fails. File locks coordinate operations within the application but do not provide cross-process transaction guarantees.
+**Known limitations:** Atomic file replacement does not provide full database transaction guarantees. Checkout updates two separate files (orders and carts), so an order may be saved even if the subsequent cart-clearing operation fails. The cart then still holds its items, and checking it out again creates a second order. File locks coordinate operations within the application but do not provide cross-process transaction guarantees.
+
+### Historical Order Data
+
+| Order information | How it is stored |
+| --- | --- |
+| Item names and prices, quantities, subtotal and total | Snapshot copied at checkout |
+| Restaurant name | Snapshot copied at checkout |
+| Delivery address | Snapshot copied at checkout |
+| Customer, restaurant, menu and menu item IDs | References; current details may have changed |
+| Driver ID | Reference stored with the delivery |
+| Order and delivery status | Current state, updated as the order progresses |

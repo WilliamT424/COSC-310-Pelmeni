@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class Address(BaseModel):
@@ -34,4 +34,11 @@ class CustomerUpdate(BaseModel):
     province: str | None = Field(default=None, min_length=1)
     postal_code: str | None = Field(default=None, min_length=1)
     country: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def provided_fields_must_not_be_null(self):
+        for field in self.model_fields_set:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
 
