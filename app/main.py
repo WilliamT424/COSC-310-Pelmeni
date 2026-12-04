@@ -17,6 +17,10 @@ from app.schemas.cart import Cart, CartItemCreate, CartItemUpdate
 from app.schemas.order import Order, OrdersResponse
 from app.services.cart_services import create_cart, get_customer_cart, add_item_to_cart, update_cart_item, remove_cart_item, clear_cart
 from fastapi import Depends
+from app.schemas.delivery import Delivery, DeliveryProgress, DriverAssignment
+from app.services import delivery_services
+from app.services.reporting_services import get_most_ordered_items, get_order_counts_by_status, get_revenue_by_restaurant
+from app.schemas.reporting import MostOrderedItemsReport, OrderStatusReport, RevenueReport
 
 app = FastAPI()
 
@@ -341,6 +345,8 @@ async def checkout_route(customer_id: int, restaurant_id: int, customer=Depends(
         raise HTTPException(status_code=404, detail=str(error))
     except CheckoutError as error:
         raise HTTPException(status_code=409, detail=str(error))
+    except OSError as error:
+        raise HTTPException(status_code=500, detail="Unable to save the order. Your cart has not been cleared.") from error
 
 @app.post("/auth/login", response_model=Token)
 def login(credentials: LoginRequest):
@@ -378,14 +384,18 @@ def get_my_account(user=Depends(get_current_user)):
     "/orders/{order_id}",
     response_model=Order,
     summary="Retrieve an order",
-    description="Returns a single order by its ID.",
-    responses={404: {"description": "Order not found"}},
+    description="Returns a single order by its ID. Only the customer who placed the order can retrieve it.",
+    responses={401: {"description": "Not authenticated"},
+               403: {"description": "The order belongs to another customer"},
+               404: {"description": "Order not found"}},
 )
-async def get_order_route(order_id: int):
+async def get_order_route(order_id: int, customer=Depends(get_current_user)):
     order = retrieve_order(order_id)
 
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    if order["customerId"] != customer["customerId"]:
+        raise HTTPException(status_code=403, detail="You cannot access another customer's order")
 
     return order
 
@@ -401,7 +411,7 @@ async def get_customer_orders_route(customer_id: int, customer=Depends(require_c
 
     return {"orders": orders}
 
-@app.patch("/orders/{order_id}/status")
+@app.patch("/orders/{order_id}/status", response_model=Order)
 async def update_order_status_route(order_id: int, new_status: str, current_user=Depends(get_current_user)):
     try:
         return update_order_status(order_id, new_status)
@@ -409,6 +419,75 @@ async def update_order_status_route(order_id: int, new_status: str, current_user
         raise HTTPException(status_code=404, detail=str(error))
     except InvalidOrderTransition as error:
         raise HTTPException(status_code=409, detail=str(error))
+    except OSError as error:
+        raise HTTPException(status_code=500, detail="Unable to save the order update.") from error
+
+def _run_delivery_operation(operation, order_id: int, customer: dict, *args):
+    try:
+        return operation(order_id, customer["customerId"], *args)
+    except delivery_services.DeliveryNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except delivery_services.InvalidDeliveryTransition as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except OSError as error:
+        raise HTTPException(status_code=500, detail="Unable to save the delivery update.") from error
+
+
+@app.post("/orders/{order_id}/delivery", response_model=Delivery, status_code=201, tags=["Delivery"])
+def create_delivery_route(order_id: int, customer=Depends(get_current_user)):
+    return _run_delivery_operation(delivery_services.create_delivery, order_id, customer)
+
+
+@app.get("/orders/{order_id}/delivery", response_model=Delivery, tags=["Delivery"])
+def retrieve_delivery_route(order_id: int, customer=Depends(get_current_user)):
+    return _run_delivery_operation(delivery_services.retrieve_delivery, order_id, customer)
+
+
+@app.patch("/orders/{order_id}/delivery/driver", response_model=Delivery, tags=["Delivery"])
+def assign_driver_route(order_id: int, assignment: DriverAssignment, customer=Depends(get_current_user)):
+    return _run_delivery_operation(delivery_services.assign_driver, order_id, customer, assignment.driver_id)
+
+
+@app.patch("/orders/{order_id}/delivery/status", response_model=Delivery, tags=["Delivery"])
+def update_delivery_progress_route(order_id: int, progress: DeliveryProgress, customer=Depends(get_current_user)):
+    return _run_delivery_operation(delivery_services.update_delivery_progress, order_id, customer, progress.status)
+
+
+@app.post("/orders/{order_id}/delivery/complete", response_model=Delivery, tags=["Delivery"])
+def complete_delivery_route(order_id: int, customer=Depends(get_current_user)):
+    return _run_delivery_operation(delivery_services.complete_delivery, order_id, customer)
+
+@app.get(
+    "/reports/revenue-by-restaurant",
+    response_model=RevenueReport,
+    summary="Revenue by restaurant",
+    description="Returns revenue from delivered orders.",
+    tags=["Reporting"]
+)
+async def revenue_by_restaurant_route():
+    return {"revenue_by_restaurant": get_revenue_by_restaurant()}
+
+@app.get(
+    "/reports/most-ordered-items",
+    response_model=MostOrderedItemsReport,
+    summary="Most-ordered menu items",
+    description="Returns menu items ranked by ordered quantity.",
+    tags=["Reporting"]
+)
+async def most_ordered_items_route():
+    return {"most_ordered_items": get_most_ordered_items()}
+
+@app.get(
+    "/reports/orders-by-status",
+    response_model=OrderStatusReport,
+    summary="Order counts by status",
+    description="Returns the number of orders in each status.",
+    tags=["Reporting"]
+)
+async def orders_by_status_route():
+    return {"order_counts": get_order_counts_by_status()}
+
+
 
 # Basic frontend, served from the same origin as the API (open http://127.0.0.1:8000/ui/)
 app.mount("/ui", StaticFiles(directory=Path(__file__).resolve().parent.parent / "frontend", html=True), name="ui")

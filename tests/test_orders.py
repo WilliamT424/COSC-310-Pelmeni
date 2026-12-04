@@ -188,12 +188,8 @@ def test_cancelled_order_remains_retrievable(client):
     assert response.json()["orderId"] == 1
     assert response.json()["customerId"] == 600
 
-def test_delivered_order_remains_retrievable(client):
-    client.patch("/orders/1/status?new_status=confirmed")
-    client.patch("/orders/1/status?new_status=preparing")
-    client.patch("/orders/1/status?new_status=ready")
-    client.patch("/orders/1/status?new_status=out_for_delivery")
-    client.patch("/orders/1/status?new_status=delivered")
+def test_delivered_order_remains_retrievable(client, sample_orders):
+    sample_orders[0]["status"] = "delivered"
 
     response = client.get("/orders/1")
 
