@@ -142,43 +142,24 @@
     {
         "name":  "test1",
         "email":  "test@test1",
-        "deliveryAddress":  {
-                                "street":  "test1",
-                                "city":  "test1",
-                                "province":  "test1",
-                                "postal_code":  "test1",
-                                "country":  "test"
-                            },
         "status":  true,
         "userId":  11,
-        "role":  "customer"
+        "role":  "restaurant-owner",
+        "restaurant_id":  1
     },
     {
         "name":  "test",
         "email":  "tests@test",
-        "deliveryAddress":  {
-                                "street":  "test",
-                                "city":  "test",
-                                "province":  "test",
-                                "postal_code":  "test",
-                                "country":  "test"
-                            },
         "status":  true,
         "userId":  12,
-        "role":  "customer"
+        "role":  "restaurant-owner",
+        "restaurant_id":  2
     },
     {
         "name":  "zxcv",
         "email":  "zxcv@zxvv",
-        "deliveryAddress":  {
-                                "street":  "zxcv",
-                                "city":  "zxcv",
-                                "province":  "zxv",
-                                "postal_code":  "zxcv",
-                                "country":  "zxcv"
-                            },
         "status":  true,
         "userId":  13,
-        "role":  "customer"
+        "role":  "admin"
     }
 ]

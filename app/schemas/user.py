@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PositiveInt
 
 
 UserRole = Literal["customer", "restaurant-owner", "admin"]
@@ -14,13 +14,28 @@ class Address(BaseModel):
     country: str = Field(min_length=1)
 
 
-class User(BaseModel):
+class Account(BaseModel):
     userId: int
     name: str = Field(min_length=1)
     email: str = Field(min_length=1)
-    deliveryAddress: Address
     status: bool
-    role: UserRole = "customer"
+
+
+class Customer(Account):
+    role: Literal["customer"] = "customer"
+    deliveryAddress: Address
+
+
+class RestaurantOwner(Account):
+    role: Literal["restaurant-owner"] = "restaurant-owner"
+    restaurant_id: PositiveInt
+
+
+class Admin(Account):
+    role: Literal["admin"] = "admin"
+
+
+User = Annotated[Customer | RestaurantOwner | Admin, Field(discriminator="role")]
 
 
 class UserCreate(BaseModel):

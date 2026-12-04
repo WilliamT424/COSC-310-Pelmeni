@@ -77,7 +77,10 @@ async def update_user_route(
     updates: UserUpdate,
     current_user=Depends(require_user_access),
 ):
-    user = update_user(user_id, updates.model_dump(exclude_unset=True))
+    try:
+        user = update_user(user_id, updates.model_dump(exclude_unset=True))
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     return user
@@ -361,12 +364,15 @@ def login(credentials: LoginRequest):
 
 @app.get("/auth/me")
 def get_my_account(user=Depends(get_current_user)):
-    return {
+    account = {
         "userId": user["userId"],
         "name": user["name"],
         "email": user["email"],
         "role": user["role"],
     }
+    if user["role"] == "restaurant-owner":
+        account["restaurant_id"] = user["restaurant_id"]
+    return account
 
 @app.get(
     "/orders/{order_id}",

@@ -29,16 +29,10 @@ def get_current_user(
     if user is None or not user.status:
         raise unauthorized
 
-    return {
-        "userId": user.userId,
-        # Commerce routes retain customerId as their customer-role identifier.
-        "customerId": user.userId,
-        "name": user.name,
-        "email": user.email,
-        "deliveryAddress": user.deliveryAddress.model_dump(),
-        "status": user.status,
-        "role": user.role,
-    }
+    profile = user.model_dump()
+    if user.role == "customer":
+        profile["customerId"] = user.userId
+    return profile
 
 
 def require_customer_ownership(

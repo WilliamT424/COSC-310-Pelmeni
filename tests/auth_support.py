@@ -44,6 +44,10 @@ def _user(user_id, name, email, role="customer", active=True, with_password=True
     }
     if with_password:
         user["hashed_password"] = _hashed_password()
+    if role != "customer":
+        del user["deliveryAddress"]
+    if role == RESTAURANT_OWNER:
+        user["restaurant_id"] = 101
     return user
 
 def sample_users():

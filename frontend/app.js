@@ -661,13 +661,22 @@ function showUser(user) {
       el("span", { className: "account-label" }, "Role:"),
       el("span", { className: "account-value" }, user.role),
     ),
-    el("h4", {}, "Delivery address"),
-    editableUserField(id, "Street", "street", address.street),
-    editableUserField(id, "City", "city", address.city),
-    editableUserField(id, "Province", "province", address.province),
-    editableUserField(id, "Postal code", "postal_code", address.postal_code),
-    editableUserField(id, "Country", "country", address.country),
   );
+  if (user.role === "customer") {
+    profile.append(
+      el("h4", {}, "Delivery address"),
+      editableUserField(id, "Street", "street", address.street),
+      editableUserField(id, "City", "city", address.city),
+      editableUserField(id, "Province", "province", address.province),
+      editableUserField(id, "Postal code", "postal_code", address.postal_code),
+      editableUserField(id, "Country", "country", address.country),
+    );
+  } else if (user.role === "restaurant-owner") {
+    profile.append(el("div", { className: "account-field" },
+      el("span", { className: "account-label" }, "Restaurant:"),
+      el("a", { className: "account-value", href: `#/restaurant/${user.restaurant_id}` }, `#${user.restaurant_id}`),
+    ));
+  }
   const statusText = el("p", { className: user.status ? "ok" : "muted" },
     user.status ? "Account active" : "Account deactivated");
   const actions = [];

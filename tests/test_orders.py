@@ -14,7 +14,7 @@ import main as api_module
 from app.repositories import menu_repositories
 import app.services.restaurant_services as restaurant_services
 from main import app
-from schemas.user import Address, User
+from app.schemas.user import Address, Customer
 import app.services.order_services as order_services
 from app.dependencies.dependencies import get_current_user
 
@@ -36,7 +36,7 @@ def sample_menu_catalog(sample_menus):
 
 @pytest.fixture
 def sample_user():
-    return User(
+    return Customer(
         userId=next(_CUSTOMER_IDS),
         name="Order Test Customer",
         email="order-test@example.com",

@@ -1,9 +1,11 @@
 import pytest
 import json
-from pydantic import ValidationError
-from app.schemas.user import Address, UserCreate, User
+from pathlib import Path
+from pydantic import TypeAdapter, ValidationError
+from app.schemas.user import Address, Admin, Customer, RestaurantOwner, UserCreate, User
 from app.services import user_services
 from app.repositories import user_repositories
+from auth_support import CASEY_ID, MORGAN_ID, NO_PASSWORD_ID, bearer, token_for
 
 @pytest.fixture
 def sample_user():
@@ -60,29 +62,78 @@ def test_public_registration_always_assigns_customer_role(sample_user, mock_user
     assert mock_user_repository[0]["role"] == "customer"
 
 
-@pytest.mark.parametrize("role", ["customer", "restaurant-owner", "admin"])
-def test_user_model_accepts_supported_roles(role):
-    user = User(
-        userId=1,
-        name="Test User",
-        email="test@example.com",
-        deliveryAddress=Address(
-            street="123 Test Street",
-            city="Kelowna",
-            province="BC",
-            postal_code="V1Y 1A1",
-            country="Canada",
-        ),
-        status=True,
-        role=role,
-    )
+@pytest.mark.parametrize("role, model", [
+    ("customer", Customer), ("restaurant-owner", RestaurantOwner), ("admin", Admin),
+])
+def test_user_service_loads_role_specific_profiles(role, model, sample_user, mock_user_repository):
+    record = {"userId": 1, "name": sample_user.name, "email": sample_user.email, "status": True, "role": role}
+    if role == "customer":
+        record["deliveryAddress"] = Address.model_validate(sample_user.model_dump()).model_dump()
+    if role == "restaurant-owner":
+        record["restaurant_id"] = 101
+    mock_user_repository.append(record)
 
-    assert user.role == role
+    user = user_services.get_user(1)
+
+    assert isinstance(user, model)
+    assert TypeAdapter(User).validate_python(record) == user
+    assert ("deliveryAddress" in user.model_dump()) == (role == "customer")
+    assert ("restaurant_id" in user.model_dump()) == (role == "restaurant-owner")
+
+
+def test_restaurant_owner_requires_restaurant_id():
+    with pytest.raises(ValidationError, match="restaurant_id"):
+        RestaurantOwner(userId=1, name="Owner", email="owner@example.com", status=True)
+
+
+def test_owner_profile_exposes_restaurant_and_preserves_role(auth_client, manager_headers):
+    account = auth_client.get("/auth/me", headers=manager_headers).json()
+    assert account["role"] == "restaurant-owner"
+    assert account["restaurant_id"] == 101
+
+    path = f"/users/{account['userId']}"
+    updated = auth_client.patch(path, headers=manager_headers, json={
+        "name": "Updated Owner", "role": "admin", "restaurant_id": 102,
+    })
+    assert updated.status_code == 200
+    assert updated.json()["restaurant_id"] == 101
+    assert updated.json()["role"] == "restaurant-owner"
+    assert "deliveryAddress" not in updated.json()
+    assert auth_client.patch(path, headers=manager_headers, json={"city": "Kelowna"}).status_code == 422
+
+
+def test_admin_can_read_other_profiles_without_customer_fields(auth_client, isolated_users):
+    users = json.loads(isolated_users.read_text())
+    admin = next(user for user in users if user["userId"] == NO_PASSWORD_ID)
+    owner = next(user for user in users if user["userId"] == MORGAN_ID)
+    admin["hashed_password"] = owner["hashed_password"]
+    isolated_users.write_text(json.dumps(users))
+    headers = bearer(token_for(auth_client, admin["email"]))
+
+    response = auth_client.get(f"/users/{admin['userId']}", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == Admin.model_validate(admin).model_dump()
+    for user_id in (CASEY_ID, MORGAN_ID):
+        response = auth_client.get(f"/users/{user_id}", headers=headers)
+        assert response.status_code == 200
+        assert response.json()["userId"] == user_id
+
+
+def test_seed_users_have_all_roles_and_valid_restaurant_assignments():
+    data_dir = Path(__file__).resolve().parents[1] / "data"
+    users = TypeAdapter(list[User]).validate_json((data_dir / "users.json").read_text(encoding="utf-8"))
+    restaurants = json.loads((data_dir / "restaurants.json").read_text(encoding="utf-8"))
+    restaurant_ids = {restaurant["id"] for restaurant in restaurants}
+    owners = [user for user in users if isinstance(user, RestaurantOwner)]
+
+    assert {user.role for user in users} == {"customer", "restaurant-owner", "admin"}
+    assert len(owners) >= 2
+    assert {owner.restaurant_id for owner in owners} <= restaurant_ids
 
 
 def test_user_model_rejects_unsupported_role():
     with pytest.raises(ValidationError):
-        User(
+        TypeAdapter(User).validate_python(dict(
             userId=1,
             name="Test User",
             email="test@example.com",
@@ -95,7 +146,7 @@ def test_user_model_rejects_unsupported_role():
             },
             status=True,
             role="manager",
-        )
+        ))
 
 
 def test_retrieve_user(sample_user, mock_user_repository):
@@ -264,7 +315,7 @@ def real_user_repository(tmp_path, monkeypatch):
 def test_register_user_integration(sample_user, real_user_repository):
     user = user_services.register_new_user(sample_user)
     saved = json.loads(real_user_repository.read_text())
-    assert isinstance(user, User)
+    assert isinstance(user, Customer)
     assert user.name == "Test User"
     assert len(saved) == 2
 

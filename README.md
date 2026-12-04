@@ -112,7 +112,15 @@ Base URL: `http://127.0.0.1:8000`. All request and response bodies are JSON. Err
 
 **Order** (Milestone 2) — `orderId`, `customerId`, `restaurant_id`, `restaurant_name`, `deliveryAddress`, `items` (list of `{menu_item_id, menu_id, name, price, quantity}`, same shape as cart items), `subtotal`, `total`, `status` (`pending`), `created_at` (UTC ISO-8601). Item names and prices, the restaurant name and the delivery address are copied at checkout, so the order stays accurate if the menu, restaurant or customer changes later.
 
-**User** — `userId`, `name`, `email`, `deliveryAddress`, `status`, and `role` (`customer`, `restaurant-owner`, or `admin`). Passwords are stored as hashes and are never included in user responses. `UserCreate` requires a password and profile/address fields; `UserUpdate` accepts partial profile/address fields and does not allow role changes.
+Every user profile includes `userId`, `name`, `email`, `status`, and `role`. The role determines the rest of the profile:
+
+| Role | Additional fields | Account access |
+| --- | --- | --- |
+| `customer` | Required `deliveryAddress` | Own profile, cart, checkout, and order history |
+| `restaurant-owner` | Required positive integer `restaurant_id` | Own profile, with a link to the assigned restaurant in the UI |
+| `admin` | None | Any user profile |
+
+Passwords are stored as hashes and omitted from user responses. Public registration requires profile and address fields plus a password. Profile updates can change name and email, and customers can also update their address. Roles and restaurant assignments are set outside the public account endpoints.
 
 ### Endpoints
 
@@ -120,9 +128,9 @@ Base URL: `http://127.0.0.1:8000`. All request and response bodies are JSON. Err
 | --- | --- | --- | --- | --- |
 | POST | `/users` | Register a user. Body: `name`, `email`, `password`, and address fields; role is always `customer` | 201 + User | 409 email already registered, 422 invalid or missing field |
 | POST | `/auth/login` | Authenticate with `email` and `password`; returns a bearer access token | 200 + Token | 401 incorrect credentials |
-| GET | `/auth/me` | Return the authenticated user's ID, name, email, and role. Requires a bearer token | 200 | 401 missing, invalid, or inactive account |
+| GET | `/auth/me` | Return the authenticated user's ID, name, email, and role, plus `restaurant_id` for owners. Requires a bearer token | 200 | 401 missing, invalid, or inactive account |
 | GET | `/users/{user_id}` | Retrieve a user profile. Requires authentication; users can retrieve their own profile and admins can retrieve any profile | 200 + User | 401 unauthenticated, 403 forbidden, 404 user not found |
-| PATCH | `/users/{user_id}` | Partially update the user's profile/address. Requires authentication; role cannot be changed | 200 + User | 401 unauthenticated, 403 forbidden, 404 user not found, 422 invalid value |
+| PATCH | `/users/{user_id}` | Update name or email, or address fields for a customer. Role and restaurant assignment are excluded from profile updates | 200 + User | 401 unauthenticated, 403 forbidden, 404 user not found, 422 invalid value or address update for a non-customer |
 | POST | `/users/{user_id}/deactivate` | Deactivate the user's account without deleting its record | 200 + User | 401 unauthenticated, 403 forbidden, 404 user not found |
 | POST | `/customers/{customer_id}/cart?restaurant_id=` | Create a cart or return the existing cart for that customer and restaurant | 201 + Cart | 401 unauthenticated, 403 wrong user or role, 404 customer not found or inactive |
 | GET | `/customers/{customer_id}/cart?restaurant_id=` | Retrieve cart contents and backend-calculated subtotal and total | 200 + Cart | 401 unauthenticated, 403 wrong user or role, 404 customer not found or inactive |
@@ -177,7 +185,7 @@ Every request follows `route → service → repository → JSON file`:
 ### Design decisions
 
 - **Server-assigned ids.** Restaurants, menu items, and users get their id from the server. This keeps ids unique and stable and means the frontend does not choose ids.
-- **User account lifecycle and roles.** User records remain in `users.json` when deactivated; deactivation changes `status` to `false` rather than deleting profile history. Roles are validated by the Pydantic model, and public registration assigns only the `customer` role.
+- **User account lifecycle and roles.** Deactivation keeps the record in `users.json` and sets `status` to `false`. Pydantic selects the customer, restaurant owner, or admin schema using the stored role. `user_services.py` coordinates shared account operations and delegates profile handling to the corresponding role service.
 - **Separate create, update and stored models.** `RestaurantCreate` and `UserCreate` do not accept server-assigned IDs. Update schemas make supported fields optional; user updates are partial and omit roles, so users cannot change their own role.
 - **Atomic JSON writes.** Repositories save through `app/repositories/json_storage.py`, which writes a temporary file and then replaces the data file in one step. A crash mid-write can't leave a half-written data file.
 - **Menus stored separately, linked by `restaurant_id`.** Menus live in `data/menus.json` so restaurant and menu data can change independently. A restaurant with no menus returns `[]`; 404 means the restaurant itself doesn't exist.
@@ -190,10 +198,12 @@ Data is persisted as JSON and survives restarts:
 ```text
 data/restaurants.json   # restaurants
 data/menus.json         # menus and menu items, linked by restaurant_id
-data/users.json         # user profiles, roles, addresses, and password hashes
+data/users.json         # user profiles, role-specific fields, and password hashes
 data/carts.json         # active customer carts
 data/orders.json        # order history and checkout snapshots
 ```
+
+The seed data includes 10 customers, restaurant owners `11` and `12` assigned to restaurants `1` and `2`, and admin `13`. The seeded owner and admin records have no password hashes. Tests use isolated credentials for role-based access.
 
 ## Running tests
 
