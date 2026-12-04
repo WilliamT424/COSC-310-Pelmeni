@@ -239,10 +239,10 @@ def test_deactivate_customer_integration(real_customer_repository):
 
 def test_register_duplicate_email(sample_customer, mock_customer_repository):
     customer_services.register_new_customer(sample_customer)
-    duplicate = customer_services.register_new_customer(sample_customer)
-    
+    with pytest.raises(customer_services.DuplicateEmail):
+        customer_services.register_new_customer(sample_customer)
+
     assert len(mock_customer_repository) == 1
-    assert duplicate == "Please update your existing account instead of creating a new one."
 
 def test_update_nonexistent_customer(mock_customer_repository):
     result = customer_services.update_customer(999, {"name": "New Name"})

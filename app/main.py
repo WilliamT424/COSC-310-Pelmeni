@@ -9,13 +9,13 @@ from app.services.checkout_services import checkout, CheckoutError, CustomerNotF
 from app.schemas.menu import menuItem, MenuItemCreate, MenuItemUpdate
 from app.schemas.restaurant import Restaurant, RestaurantCreate, RestaurantUpdate
 from app.schemas.customer import Customer, CustomerCreate, CustomerUpdate
-from app.services.customer_services import deactivate_customer, register_new_customer, retrieve_customer, update_customer
+from app.services.customer_services import deactivate_customer, register_new_customer, retrieve_customer, update_customer, DuplicateEmail
 from app.services.auth_services import authenticate_user, create_access_token
 from app.dependencies.dependencies import get_current_user, require_customer_ownership
 from app.schemas.auth import LoginRequest, Token
 from app.schemas.cart import Cart, CartItemCreate, CartItemUpdate
 from app.schemas.order import Order, OrdersResponse
-from app.services.cart_services import create_cart, get_customer_cart, add_item_to_cart, update_cart_item, remove_cart_item, clear_cart
+from app.services.cart_services import create_cart, get_customer_cart, add_item_to_cart, update_cart_item, remove_cart_item, clear_cart, RestaurantNotFound
 from fastapi import Depends
 from app.schemas.delivery import Delivery, DeliveryProgress, DriverAssignment
 from app.services import delivery_services
@@ -110,20 +110,27 @@ async def get_customer(customer_id: int, customer=Depends(require_customer_owner
     response_model=Customer,
     summary="Create a customer",
     description="Creates a customer and persists it. The id is assigned by the server.",
-    responses={422: {"description": "Invalid customer data"}},
+    responses={409: {"description": "Email already registered"}, 422: {"description": "Invalid customer data"}},
 )
 async def create_customer(new_customer: CustomerCreate):
-    return register_new_customer(new_customer)
+    try:
+        return register_new_customer(new_customer)
+    except DuplicateEmail as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 @app.patch(
     "/customers/{customer_id}",
     response_model=Customer,
     summary="Update a customer",
     description="Updates only the provided fields of an existing customer.",
-    responses={404: {"description": "Customer not found"}, 422: {"description": "Invalid customer data"}},
+    responses={404: {"description": "Customer not found"}, 409: {"description": "Email already in use"},
+               422: {"description": "Invalid customer data"}},
 )
 async def update_customer_route(customer_id: int, updates: CustomerUpdate,customer=Depends(require_customer_ownership)):
-    customer = update_customer(customer_id, updates.model_dump(exclude_unset=True))
+    try:
+        customer = update_customer(customer_id, updates.model_dump(exclude_unset=True))
+    except DuplicateEmail as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     if customer is None:
         raise HTTPException(status_code=404, detail="Customer not found")
     return customer
@@ -147,14 +154,18 @@ async def deactivate_customer_route(customer_id: int ,customer=Depends(require_c
     status_code=201,
     summary="Create or retrieve a customer's cart",
     description="Creates an empty cart for the customer and restaurant, or returns the existing cart.",
-    responses={404: {"description": "Customer not found or inactive"}},
+    responses={404: {"description": "Customer not found or inactive, or restaurant not found"},
+               422: {"description": "Missing or invalid restaurant_id"}},
 )
 async def create_customer_cart(
     customer_id: int,
-    restaurant_id: int | None = None,
+    restaurant_id: int,
     customer=Depends(require_customer_ownership)
 ):
-    cart = create_cart(customer_id, restaurant_id)
+    try:
+        cart = create_cart(customer_id, restaurant_id)
+    except RestaurantNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
     if cart is None:
         raise HTTPException(status_code=404, detail="Customer not found or inactive")
     return cart
@@ -164,14 +175,17 @@ async def create_customer_cart(
     response_model=Cart,
     summary="Retrieve a customer's cart",
     description="Returns the customer's cart for the specified restaurant, including calculated totals.",
-    responses={404: {"description": "Customer not found or inactive"}},
+    responses={404: {"description": "Customer not found or inactive, or restaurant not found"}},
 )
 async def get_customer_cart_route(
     customer_id: int,
     restaurant_id: int,
     customer=Depends(require_customer_ownership)
 ):
-    cart = get_customer_cart(customer_id, restaurant_id)
+    try:
+        cart = get_customer_cart(customer_id, restaurant_id)
+    except RestaurantNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
     if cart is None:
         raise HTTPException(status_code=404, detail="Customer not found or inactive")
     return cart
@@ -387,8 +401,17 @@ async def get_customer_orders_route(customer_id: int, customer=Depends(require_c
 
     return {"orders": orders}
 
-@app.patch("/orders/{order_id}/status", response_model=Order)
+@app.patch(
+    "/orders/{order_id}/status",
+    response_model=Order,
+    responses={403: {"description": "The order belongs to another customer"},
+               404: {"description": "Order not found"},
+               409: {"description": "Invalid status transition"}},
+)
 async def update_order_status_route(order_id: int, new_status: str, current_user=Depends(get_current_user)):
+    order = retrieve_order(order_id)
+    if order is not None and order["customerId"] != current_user["customerId"]:
+        raise HTTPException(status_code=403, detail="You cannot update another customer's order")
     try:
         return update_order_status(order_id, new_status)
     except OrderNotFound as error:
