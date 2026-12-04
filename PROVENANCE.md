@@ -27,12 +27,12 @@ PR or commit: PR #35, #78, #79 and #82
 
 
 Student: Gurnoor Chawla
-Artifact: app/main.py (customer routes), app/schemas/customer.py, app/services/customer_services.py, app/repositories/customer_repositories.py, tests/test_customer_accounts.py
+Artifact: app/main.py (user routes), app/schemas/user.py, app/services/user_services.py, app/repositories/user_repositories.py, data/users.json, tests/test_user_accounts.py, app/dependencies/dependencies.py, app/schemas/auth.py
 Provenance label: AI-ASSISTED
 AI tool: ChatGPT
-Purpose: Help diagnose failures in customer account registration, profile updates, deactivation, and JSON persistence tests.
-Influence: Used AI suggestions to trace fixture isolation and serialization issues, clarify how customer records were saved, and improve assertions for nested delivery address updates.
-Validation: Reviewed the customer service and repository code and traced the integration-test setup. Local pytest execution was unavailable during that review.
+Purpose: Help migrate customer account storage and API functionality to users with explicit customer, restaurant-owner, and admin roles, while maintaining account registration, profile updates, deactivation, and JSON persistence.
+Influence: Used AI suggestions to shape the user schema, repository, service, routes, role handling, and tests. Public registration assigns the customer role; profile updates do not let users change their role.
+Validation: Reviewed the account model, service/repository flow, route dependencies, JSON conversion, test fixtures, and related frontend references. Tests were not run for this change.
 PR or commit: PR #62 (8f1c579)
 
 Student: Gurnoor Chawla
