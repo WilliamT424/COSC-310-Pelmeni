@@ -1,12 +1,12 @@
 from typing import Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
+from app.dependencies.dependencies import require_restaurant_ownership, require_role
 from app.schemas.menu import Menu, MenuItem, MenuItemCreate, MenuItemUpdate
 from app.schemas.restaurant import Restaurant, RestaurantCreate, RestaurantUpdate
 from app.services import menu_services, restaurant_services
 
-# The write endpoints here are not authenticated yet: there are no staff roles (see README limitations)
 router = APIRouter(prefix="/restaurants", tags=["Restaurants and menus"])
 
 
@@ -77,6 +77,7 @@ def get_single_menu_item(restaurant_id: int, menu_id: int, item_id: int):
     response_model=Restaurant,
     summary="Create a restaurant",
     description="Creates a restaurant and persists it. The id is assigned by the server.",
+    dependencies=[Depends(require_role("admin"))],
     responses={422: {"description": "Invalid restaurant data (missing field, rating outside 0-5, "
                                     "negative delivery time, empty name or cuisine)"}},
 )
@@ -90,6 +91,7 @@ def create_restaurant(new_restaurant: RestaurantCreate):
     summary="Update a restaurant",
     description="Updates only the provided fields of an existing restaurant. "
                 "The id cannot be changed and provided fields cannot be null.",
+    dependencies=[Depends(require_restaurant_ownership)],
     responses={404: {"description": "Restaurant not found"}, 422: {"description": "Invalid restaurant data"}},
 )
 def update_restaurant(restaurant_id: int, updates: RestaurantUpdate):
@@ -102,6 +104,7 @@ def update_restaurant(restaurant_id: int, updates: RestaurantUpdate):
     response_model=MenuItem,
     summary="Add a menu item",
     description="Adds a new item to the given menu. The item id is assigned by the server.",
+    dependencies=[Depends(require_restaurant_ownership)],
     responses={404: {"description": "Menu not found for this restaurant"}, 422: {"description": "Invalid item data"}},
 )
 def add_item_to_menu(restaurant_id: int, menu_id: int, new_item: MenuItemCreate):
@@ -113,6 +116,7 @@ def add_item_to_menu(restaurant_id: int, menu_id: int, new_item: MenuItemCreate)
     response_model=MenuItem,
     summary="Update a menu item",
     description="Updates only the provided fields of an existing menu item.",
+    dependencies=[Depends(require_restaurant_ownership)],
     responses={404: {"description": "Menu or menu item not found"}, 422: {"description": "Invalid item data"}},
 )
 def update_item_in_menu(restaurant_id: int, menu_id: int, item_id: int, updates: MenuItemUpdate):

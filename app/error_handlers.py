@@ -5,11 +5,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from app.errors import ConflictError, ForbiddenError, NotFoundError
+from app.errors import ConflictError, ForbiddenError, InvalidRequestError, NotFoundError
 
 logger = logging.getLogger(__name__)
 
-STATUS_BY_ERROR = {NotFoundError: 404, ForbiddenError: 403, ConflictError: 409}
+STATUS_BY_ERROR = {NotFoundError: 404, ForbiddenError: 403, ConflictError: 409, InvalidRequestError: 422}
 
 
 def _domain_error_handler(status_code: int):

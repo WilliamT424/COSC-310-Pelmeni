@@ -12,9 +12,11 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 from app.repositories import (  # noqa: E402
-    cart_repository, customer_repositories, menu_repositories, order_repository, restaurant_repositories,
+    cart_repository, menu_repositories, order_repository, restaurant_repositories, user_repositories,
 )
-from auth_support import CASEY_EMAIL, MORGAN_EMAIL, bearer, sample_customers, token_for  # noqa: E402
+from auth_support import (  # noqa: E402
+    ADMIN_EMAIL, CASEY_EMAIL, MORGAN_EMAIL, OTHER_CUSTOMER_EMAIL, bearer, sample_users, token_for,
+)
 
 SAMPLE_RESTAURANTS = [
     {"id": 101, "name": "Test Bistro", "rating": 4, "cuisine": "Test", "deliveryTime": 25},
@@ -47,7 +49,7 @@ def data_files(tmp_path, monkeypatch, sample_restaurants, sample_menus):
     contents = {
         "restaurants": (restaurant_repositories, "RESTAURANTS_FILE", sample_restaurants),
         "menus": (menu_repositories, "MENUS_FILE", sample_menus),
-        "customers": (customer_repositories, "CUSTOMERS_FILE", sample_customers()),
+        "users": (user_repositories, "USERS_FILE", sample_users()),
         "carts": (cart_repository, "CARTS_FILE", []),
         "orders": (order_repository, "ORDERS_FILE", []),
     }
@@ -67,14 +69,14 @@ def client():
 
 @pytest.fixture
 def auth_client():
-    """A client for tests that sign in as one of the sample customers."""
+    """A client for tests that sign in as one of the sample users."""
     with TestClient(app) as test_client:
         yield test_client
 
 
 @pytest.fixture
 def isolated_users(data_files):
-    return data_files["customers"]
+    return data_files["users"]
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -100,6 +102,16 @@ def manager_headers(auth_client):
 
 
 @pytest.fixture
+def admin_headers(auth_client):
+    return bearer(token_for(auth_client, ADMIN_EMAIL))
+
+
+@pytest.fixture
+def other_customer_headers(auth_client):
+    return bearer(token_for(auth_client, OTHER_CUSTOMER_EMAIL))
+
+
+@pytest.fixture
 def api(auth_client, customer_headers, data_files):
     """A client signed in as Casey, with empty carts and orders."""
     auth_client.headers.update(customer_headers)
@@ -110,7 +122,8 @@ def api(auth_client, customer_headers, data_files):
 def checkout_state(monkeypatch):
     state = {
         "customer": SimpleNamespace(
-            customerId=7,
+            userId=7,
+            role="customer",
             status=True,
             deliveryAddress={
                 "street": "123 Test Street",
@@ -154,7 +167,7 @@ def checkout_state(monkeypatch):
         state["cleared"].append((customer_id, restaurant_id))
 
     patches = {
-        "app.services.customer_services.retrieve_customer": lambda customer_id: state["customer"],
+        "app.services.user_services.get_user": lambda customer_id: state["customer"],
         "app.repositories.cart_repository.get_cart": lambda customer_id, restaurant_id: state["cart"],
         "app.services.checkout_services.get_restaurant": lambda restaurant_id: state["restaurant"],
         "app.services.checkout_services.get_menu_item": find_menu_item,

@@ -9,12 +9,19 @@ from fastapi.testclient import TestClient
 
 import app.repositories.menu_repositories as menu_repositories
 import app.repositories.restaurant_repositories as restaurant_repositories
+from app.dependencies.dependencies import get_current_user
 from app.main import app
 from app.schemas.menu import Menu
 from app.schemas.restaurant import Restaurant
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 ROOT = DATA_DIR.parent
+
+
+@pytest.fixture(autouse=True)
+def signed_in_admin(monkeypatch):
+    """These tests are about persistence; permissions are covered in the authorization tests."""
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {"userId": 1, "role": "admin"})
 
 
 @pytest.fixture

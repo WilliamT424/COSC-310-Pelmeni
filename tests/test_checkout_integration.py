@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from auth_support import CASEY_ID, MORGAN_EMAIL, bearer, token_for
+from auth_support import CASEY_ID
 
 RESTAURANT_ID = 101
 CHECKOUT = f"/customers/{CASEY_ID}/checkout?restaurant_id={RESTAURANT_ID}"
@@ -39,13 +39,15 @@ def test_checkout_persists_order_clears_cart_and_is_retrievable(casey, customer_
 
 def test_order_is_a_snapshot_unaffected_by_later_menu_changes(casey, customer_headers, manager_headers):
     order = casey.post(CHECKOUT, headers=customer_headers).json()
-    casey.patch("/restaurants/101/menus/1/items/1", headers=manager_headers, json={"price": 50, "name": "Renamed"})
+    response = casey.patch("/restaurants/101/menus/1/items/1", headers=manager_headers, json={"price": 50, "name": "Renamed"})
+    assert response.status_code == 200
 
     assert casey.get(f"/orders/{order['orderId']}", headers=customer_headers).json() == order
 
 
 def test_checkout_uses_menu_price_not_stale_cart_price(casey, customer_headers, manager_headers):
-    casey.patch("/restaurants/101/menus/1/items/1", headers=manager_headers, json={"price": 20})
+    response = casey.patch("/restaurants/101/menus/1/items/1", headers=manager_headers, json={"price": 20})
+    assert response.status_code == 200
     order = casey.post(CHECKOUT, headers=customer_headers).json()
 
     assert order["items"][0]["price"] == 20
@@ -54,7 +56,8 @@ def test_checkout_uses_menu_price_not_stale_cart_price(casey, customer_headers, 
 
 def test_failed_checkout_keeps_cart_and_saves_nothing(casey, customer_headers, manager_headers, data_files):
     carts_file, orders_file = data_files["carts"], data_files["orders"]
-    casey.patch("/restaurants/101/menus/1/items/1", headers=manager_headers, json={"available": False})
+    updated = casey.patch("/restaurants/101/menus/1/items/1", headers=manager_headers, json={"available": False})
+    assert updated.status_code == 200
 
     response = casey.post(CHECKOUT, headers=customer_headers)
 
@@ -69,18 +72,19 @@ def test_second_checkout_of_same_cart_is_refused(casey, customer_headers, data_f
     assert len(json.loads(data_files["orders"].read_text())) == 1
 
 
-def test_checkout_requires_authentication_and_ownership(casey, customer_headers):
+def test_checkout_requires_authentication_and_ownership(casey, customer_headers, other_customer_headers, manager_headers):
     assert casey.post(CHECKOUT).status_code == 401
-    other = bearer(token_for(casey, MORGAN_EMAIL))
-    assert casey.post(CHECKOUT, headers=other).status_code == 403
+    assert casey.post(CHECKOUT, headers=other_customer_headers).status_code == 403
+    assert casey.post(CHECKOUT, headers=manager_headers).status_code == 403
 
 
-def test_get_order_requires_authentication_and_ownership(casey, customer_headers):
+def test_get_order_requires_authentication_and_ownership(casey, customer_headers, other_customer_headers, manager_headers):
     order = casey.post(CHECKOUT, headers=customer_headers).json()
     path = f"/orders/{order['orderId']}"
 
     assert casey.get(path).status_code == 401
-    assert casey.get(path, headers=bearer(token_for(casey, MORGAN_EMAIL))).status_code == 403
+    assert casey.get(path, headers=other_customer_headers).status_code == 403
+    assert casey.get(path, headers=manager_headers).status_code == 200
     assert casey.get("/orders/999999", headers=customer_headers).status_code == 404
 
 

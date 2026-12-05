@@ -1,10 +1,11 @@
 from app.errors import ConflictError, NotFoundError
 from app.repositories import cart_repository
 from app.schemas.cart import MAX_ITEM_QUANTITY
-from app.services.customer_services import CustomerNotFound, retrieve_customer
+from app.services.customer_services import CustomerNotFound
 from app.services.menu_services import MenuItemNotFound, get_menu_item
 from app.services.pricing import calculate_totals
 from app.services.restaurant_services import require_restaurant
+from app.services.user_services import find_active_customer
 
 
 class CartNotFound(NotFoundError):
@@ -28,8 +29,7 @@ def check_quantity(item_id: int, quantity) -> None:
 
 
 def _require_active_customer(customer_id: int) -> None:
-    customer = retrieve_customer(customer_id)
-    if customer is None or not customer.status:
+    if find_active_customer(customer_id) is None:
         raise CustomerNotFound("Customer not found or inactive")
 
 

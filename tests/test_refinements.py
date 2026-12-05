@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from app.repositories import cart_repository, customer_repositories, restaurant_repositories
+from app.repositories import cart_repository, user_repositories, restaurant_repositories
 from app.schemas.cart import MAX_ITEM_QUANTITY
 from app.services import cart_services
 from auth_support import CASEY_EMAIL, CASEY_ID, PASSWORD, login
@@ -68,18 +68,18 @@ def test_cart_explains_why_an_item_was_refused(casey, item_id, detail):
 
 @pytest.mark.parametrize("email", ["abc", "a@b", "a b@example.com", "@example.com"])
 def test_registration_rejects_a_malformed_email(auth_client, data_files, email):
-    before = data_files["customers"].read_text()
+    before = data_files["users"].read_text()
 
-    assert auth_client.post("/customers", json={**REGISTRATION, "email": email}).status_code == 422
-    assert data_files["customers"].read_text() == before
+    assert auth_client.post("/users", json={**REGISTRATION, "email": email}).status_code == 422
+    assert data_files["users"].read_text() == before
 
 
 def test_update_rejects_a_malformed_email(casey):
-    assert casey.patch(f"/customers/{CASEY_ID}", json={"email": "abc"}).status_code == 422
+    assert casey.patch(f"/users/{CASEY_ID}", json={"email": "abc"}).status_code == 422
 
 
 def test_email_uniqueness_ignores_case(auth_client):
-    response = auth_client.post("/customers", json={**REGISTRATION, "email": CASEY_EMAIL.upper()})
+    response = auth_client.post("/users", json={**REGISTRATION, "email": CASEY_EMAIL.upper()})
 
     assert response.status_code == 409
 
@@ -134,13 +134,13 @@ def test_concurrent_restaurant_creation_keeps_every_restaurant(monkeypatch, data
 
 
 def test_concurrent_registration_allows_an_email_only_once(monkeypatch, data_files):
-    slow_down_reads(monkeypatch, customer_repositories, "read_customers_file")
+    slow_down_reads(monkeypatch, user_repositories, "read_users_file")
 
     def register(_):
         try:
-            customer_repositories.add_customer({"email": "race@example.com"})
+            user_repositories.add_user({"email": "race@example.com"})
             return True
-        except customer_repositories.EmailTaken:
+        except user_repositories.EmailTaken:
             return False
 
     assert run_together(register, range(8)).count(True) == 1

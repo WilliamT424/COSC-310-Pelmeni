@@ -4,12 +4,12 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from app.error_handlers import register_error_handlers
-from app.routers import auth, carts, customers, deliveries, general, orders, reports, restaurants
+from app.routers import auth, carts, deliveries, general, orders, reports, restaurants, users
 
 app = FastAPI()
 register_error_handlers(app)
 
-for module in (general, restaurants, auth, customers, carts, orders, deliveries, reports):
+for module in (general, restaurants, auth, users, carts, orders, deliveries, reports):
     app.include_router(module.router)
 
 # Basic frontend, served from the same origin as the API (open http://127.0.0.1:8000/ui/)

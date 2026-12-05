@@ -40,13 +40,13 @@ def test_customer_workflow_the_frontend_drives(workflow):
     registration = {"name": "Fran Frontend", "email": "fran@example.com", "password": "longenough1",
                     "street": "1 Main St", "city": "Kelowna", "province": "BC",
                     "postal_code": "V1V 1V1", "country": "Canada"}
-    assert workflow.post("/customers", json=registration).status_code == 201
+    assert workflow.post("/users", json=registration).status_code == 201
 
     credentials = {"email": registration["email"], "password": registration["password"]}
     token = workflow.post("/auth/login", json=credentials).json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
     me = workflow.get("/auth/me", headers=headers).json()
-    cart_path = f"/customers/{me['customerId']}/cart"
+    cart_path = f"/customers/{me['userId']}/cart"
 
     item = {"restaurant_id": 101, "menu_id": 1, "menu_item_id": 1, "quantity": 1}
     assert workflow.post(f"{cart_path}/items", headers=headers, json=item).status_code == 200
@@ -56,14 +56,14 @@ def test_customer_workflow_the_frontend_drives(workflow):
     cart = workflow.get(cart_path, headers=headers, params={"restaurant_id": 101}).json()
     assert cart["total"] == 29.97  # 3 x 9.99, calculated by the backend
 
-    order = workflow.post(f"/customers/{me['customerId']}/checkout", headers=headers, params={"restaurant_id": 101})
+    order = workflow.post(f"/customers/{me['userId']}/checkout", headers=headers, params={"restaurant_id": 101})
     assert order.status_code == 201
     order = order.json()
     assert order["total"] == 29.97 and order["status"] == "pending"
 
     assert workflow.get(f"/orders/{order['orderId']}", headers=headers).json() == order
     assert workflow.get(cart_path, headers=headers, params={"restaurant_id": 101}).json()["items"] == []
-    assert workflow.get(f"/customers/{me['customerId']}/orders", headers=headers).json()["orders"] == [order]
+    assert workflow.get(f"/customers/{me['userId']}/orders", headers=headers).json()["orders"] == [order]
 
 
 def test_cart_and_checkout_reject_other_customers(workflow, customer_headers):

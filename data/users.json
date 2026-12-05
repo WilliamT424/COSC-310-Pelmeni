@@ -1,0 +1,178 @@
+[
+    {
+        "name":  "Emily Johnson",
+        "email":  "emily.johnson@gmail.com",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$8+DaGCJgNZ0j1hmrseT1bg$YKL+BqogIaIc4azNfYdDYOjEVtaAUiJ3ZnkYwUI2IbE",
+        "deliveryAddress":  {
+                                "street":  "1450 Bernard Avenue",
+                                "city":  "Kelowna",
+                                "province":  "BC",
+                                "postal_code":  "V1Y 6R8",
+                                "country":  "Canada"
+                            },
+        "status":  true,
+        "userId":  1,
+        "role":  "customer"
+    },
+    {
+        "name":  "Michael Chen",
+        "email":  "michael.chen@gmail.com",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$s/cIAUoGGTeQTSdmcP48wA$Ft7I7LL4xlu0RN3cigcFij6ygHBaXCBWpO0B9RrEm68",
+        "deliveryAddress":  {
+                                "street":  "2100 Springfield Road",
+                                "city":  "Kelowna",
+                                "province":  "BC",
+                                "postal_code":  "V1Y 7X1",
+                                "country":  "Canada"
+                            },
+        "status":  true,
+        "userId":  2,
+        "role":  "customer"
+    },
+    {
+        "name":  "Sophia Martinez",
+        "email":  "sophia.martinez@gmail.com",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$UY9nNfeujHwIGzKmwTPUnQ$6B9+Wiv6A9OWlOuorgQ1Dg0D0ZXRFC3YzSp1mFSZaWs",
+        "deliveryAddress":  {
+                                "street":  "3150 Lakeshore Road",
+                                "city":  "Kelowna",
+                                "province":  "BC",
+                                "postal_code":  "V1W 3T1",
+                                "country":  "Canada"
+                            },
+        "status":  false,
+        "userId":  3,
+        "role":  "customer"
+    },
+    {
+        "name":  "Liam Wilson",
+        "email":  "liam.wilson@gmail.com",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$CwQcxCrAbTErGPoIQHK+xQ$P+teSB8YL7YXMwHX8c0EFonQe4AhBrIyYYtDCHshUnU",
+        "deliveryAddress":  {
+                                "street":  "1890 Cooper Road",
+                                "city":  "Kelowna",
+                                "province":  "BC",
+                                "postal_code":  "V1Y 8B7",
+                                "country":  "Canada"
+                            },
+        "status":  true,
+        "userId":  4,
+        "role":  "customer"
+    },
+    {
+        "name":  "Olivia Brown",
+        "email":  "olivia.brown@gmail.com",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$RieGb/Vi1j0eJ4sDW9IXQw$l4xNDEPACfadzI19AOYdEjsrjhAkWZAYQdt2RptYbM0",
+        "deliveryAddress":  {
+                                "street":  "5250 Big White Road",
+                                "city":  "Kelowna",
+                                "province":  "BC",
+                                "postal_code":  "V1P 1P3",
+                                "country":  "Canada"
+                            },
+        "status":  false,
+        "userId":  5,
+        "role":  "customer"
+    },
+    {
+        "name":  "noor",
+        "email":  "qwert@qwert.com",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$2NhlQC4u9DzZtw+cQozIeQ$i/f4MASLjkq5kyrAwjQIiZCVfzZhf/v4B9vQ2ia0TZA",
+        "deliveryAddress":  {
+                                "street":  "dundas",
+                                "city":  "trnto",
+                                "province":  "ON",
+                                "postal_code":  "dxs2se",
+                                "country":  "canada"
+                            },
+        "status":  true,
+        "userId":  6,
+        "role":  "customer"
+    },
+    {
+        "name":  "noor",
+        "email":  "asd@qwert",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$unVqYV6w8GjI1WXEwvDqPg$Advc8BcbwY8vXirQpKVmydj6bvQbkwg9Yl8dj2JH0Ho",
+        "deliveryAddress":  {
+                                "street":  "dda",
+                                "city":  "asd",
+                                "province":  "on",
+                                "postal_code":  "ae2d3e",
+                                "country":  "canda"
+                            },
+        "status":  false,
+        "userId":  7,
+        "role":  "customer"
+    },
+    {
+        "name":  "ssf",
+        "email":  "fafd@asd",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$rokHyXVnfZv9LVt0gAKcxA$lFqGpeqh04FETwjlTHNBb2JXKTzypJA0hZ6+q5BZwpk",
+        "deliveryAddress":  {
+                                "street":  "asd",
+                                "city":  "asd",
+                                "province":  "asd",
+                                "postal_code":  "asd",
+                                "country":  "asd"
+                            },
+        "status":  true,
+        "userId":  8,
+        "role":  "customer"
+    },
+    {
+        "name":  "test",
+        "email":  "test@test.ca",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$TPMVlnm0MWrekov1t7Dteg$G+8AFADqUY/rjY6t/jOhb8nOPPTSlL7QvrAHTlgBWhI",
+        "deliveryAddress":  {
+                                "street":  "test",
+                                "city":  "test",
+                                "province":  "test",
+                                "postal_code":  "test",
+                                "country":  "test"
+                            },
+        "status":  true,
+        "userId":  9,
+        "role":  "customer"
+    },
+    {
+        "name":  "test",
+        "email":  "test@test",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$mVK4jIIVkVJUQ1iufLY4og$X8D8t3bIgZVLQgPX11yXgAbs2Msbz/JucVUoBvB83t8",
+        "deliveryAddress":  {
+                                "street":  "test",
+                                "city":  "test",
+                                "province":  "test",
+                                "postal_code":  "test",
+                                "country":  "test"
+                            },
+        "status":  true,
+        "userId":  10,
+        "role":  "customer"
+    },
+    {
+        "name":  "Zakura Owner",
+        "email":  "owner.zakura@pelmeni.test",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$bECddxRL76tYXYVOWEPQgg$bLQ4Rnyid+iP9R4CKc4kXCkQ4PSzEURHDAr5FJcKtQU",
+        "status":  true,
+        "userId":  11,
+        "role":  "restaurant-owner",
+        "restaurant_id":  1
+    },
+    {
+        "name":  "Marani Owner",
+        "email":  "owner.marani@pelmeni.test",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$osivjI+scmOyRtlq3QDkyA$ePT+pqxKcc2Jq6Rq0Mi/XkJP0L2lhCsrrsrfi6Abrg4",
+        "status":  true,
+        "userId":  12,
+        "role":  "restaurant-owner",
+        "restaurant_id":  2
+    },
+    {
+        "name":  "Pelmeni Admin",
+        "email":  "admin@pelmeni.test",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$lhOAKB+ZNgODHC8hvTAfSA$wHAY7qfbVbZsn1olFRacoNIvHJhCCQAj1fLtjzgVeVc",
+        "status":  true,
+        "userId":  13,
+        "role":  "admin"
+    }
+]

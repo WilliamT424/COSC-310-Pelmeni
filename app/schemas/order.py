@@ -3,7 +3,7 @@ from enum import StrEnum
 from pydantic import BaseModel, Field
 
 from app.schemas.cart import CartItem
-from app.schemas.customer import Address
+from app.schemas.user import Address
 
 
 class OrderStatus(StrEnum):

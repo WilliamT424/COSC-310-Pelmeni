@@ -27,12 +27,12 @@ PR or commit: PR #35, #78, #79 and #82
 
 
 Student: Gurnoor Chawla
-Artifact: app/main.py (customer routes), app/schemas/customer.py, app/services/customer_services.py, app/repositories/customer_repositories.py, tests/test_customer_accounts.py
+Artifact: app/main.py (user routes), app/schemas/user.py, app/services/user_services.py, app/repositories/user_repositories.py, data/users.json, tests/test_user_accounts.py, app/dependencies/dependencies.py, app/schemas/auth.py
 Provenance label: AI-ASSISTED
 AI tool: ChatGPT
-Purpose: Help diagnose failures in customer account registration, profile updates, deactivation, and JSON persistence tests.
-Influence: Used AI suggestions to trace fixture isolation and serialization issues, clarify how customer records were saved, and improve assertions for nested delivery address updates.
-Validation: Reviewed the customer service and repository code and traced the integration-test setup. Local pytest execution was unavailable during that review.
+Purpose: Help migrate customer account storage and API functionality to users with explicit customer, restaurant-owner, and admin roles, while maintaining account registration, profile updates, deactivation, and JSON persistence.
+Influence: Used AI suggestions to shape the user schema, repository, service, routes, role handling, and tests. Public registration assigns the customer role; profile updates do not let users change their role.
+Validation: Reviewed the account model, service/repository flow, route dependencies, JSON conversion, test fixtures, and related frontend references. Tests were not run for this change.
 PR or commit: PR #62 (8f1c579)
 
 Student: Gurnoor Chawla
@@ -120,3 +120,12 @@ Purpose: Review the system against the final milestone's improvement criteria an
 Influence: Used Claude to move routes into routers, share JSON storage and locking across repositories, centralize error handling and validation, enforce the quantity limit and email checks, merge the two frontend sign-in flows, remove obsolete code, update tests, add regression tests, and document remaining limitations.
 Validation: Claude ran pytest locally on Python 3.12 (350 passed, 4 expected failures) and flake8 on app and tests, and drove the main frontend flows in headless Chrome against temporary data.
 PR or commit: Not yet committed
+
+Student: William Tang
+Artifact: app/, frontend/, tests/, README.md, .gitignore, PROVENANCE.md (merge of main into fix/architectural-refactoring)
+Provenance label: AI-GENERATED
+AI tool: Claude (Claude Code)
+Purpose: Resolve the merge conflicts between the architecture refactor and the user-role features added on main.
+Influence: Used Claude to keep the refactored structure (routers, shared JSON storage, service exceptions) and port users, roles, authorization rules, the delivery queue, per-restaurant reports and the role-based frontend onto it. Claude also adapted the tests, removed the duplicated tests/test_customer_accounts.py and a duplicated test in tests/test_delivery.py, kept tests/test_persistence.py and tests/test_repository.py, and updated the README.
+Validation: Claude ran pytest locally on Python 3.12 (macOS): 436 passed. flake8 on app and tests (max line length 127) was clean. Claude drove 32 UI checks in headless Chrome against temporary data, covering visitor, customer, restaurant-owner and admin workflows, and all passed. Not tested on Windows.
+PR or commit: PR #112

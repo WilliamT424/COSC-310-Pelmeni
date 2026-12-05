@@ -3,9 +3,9 @@ from datetime import datetime, timezone
 
 from app.errors import ConflictError
 from app.repositories import cart_repository, order_repository
-from app.schemas.customer import Customer
 from app.schemas.order import Order, OrderStatus
-from app.services import cart_services, customer_services
+from app.schemas.user import Customer
+from app.services import cart_services, customer_services, user_services
 from app.services.menu_services import get_menu_item
 from app.services.pricing import calculate_totals
 from app.services.restaurant_services import get_restaurant
@@ -56,7 +56,7 @@ def _build_order(customer: Customer, restaurant: dict, items: list[dict]):
     def build(order_id: int) -> dict:
         return Order(
             orderId=order_id,
-            customerId=customer.customerId,
+            customerId=customer.userId,
             restaurant_id=restaurant["id"],
             restaurant_name=restaurant["name"],
             deliveryAddress=customer.deliveryAddress,
@@ -71,8 +71,8 @@ def _build_order(customer: Customer, restaurant: dict, items: list[dict]):
 
 def _validate(customer_id: int, restaurant_id: int):
     """Everything an order is built from. Raises a CheckoutError subclass when checkout is refused."""
-    customer = customer_services.retrieve_customer(customer_id)
-    if customer is None or not customer.status:
+    customer = user_services.find_active_customer(customer_id)
+    if customer is None:
         raise CustomerNotFound(f"Customer {customer_id} not found or inactive")
 
     cart = cart_repository.get_cart(customer_id, restaurant_id)

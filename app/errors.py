@@ -17,5 +17,9 @@ class ForbiddenError(DomainError):
     pass
 
 
+class InvalidRequestError(DomainError):
+    """The request is well formed but does not apply to the resource it targets."""
+
+
 class ConflictError(DomainError):
     """The request is well formed but breaks a business rule in the current state."""

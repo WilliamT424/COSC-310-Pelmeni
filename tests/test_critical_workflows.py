@@ -2,6 +2,8 @@ import json
 from decimal import Decimal
 
 import pytest
+from fastapi.testclient import TestClient
+from app.main import app
 
 import app.repositories.order_repository as order_repository
 from app.schemas.order import OrderStatus
@@ -18,6 +20,12 @@ BURGER, FRIES = 1, 2  # ids from the sample menu; the burger (9.99) is available
 ALL_STATUSES = [status.value for status in OrderStatus]
 
 
+@pytest.fixture
+def admin_api(auth_client, admin_headers, data_files):
+    with TestClient(app, headers=admin_headers) as client:
+        yield client
+
+
 def read(path):
     return json.loads(path.read_text())
 
@@ -28,8 +36,8 @@ def add_to_cart(api, item_id=BURGER, quantity=1):
     })
 
 
-def edit_item(api, item_id, **changes):
-    response = api.patch(f"{MENU_ITEMS}/{item_id}", json=changes)
+def edit_item(admin_api, item_id, **changes):
+    response = admin_api.patch(f"{MENU_ITEMS}/{item_id}", json=changes)
     assert response.status_code == 200
 
 
@@ -40,13 +48,13 @@ def place_order(api, quantity=1):
     return response.json()
 
 
-def set_status(api, order_id, status):
-    return api.patch(f"/orders/{order_id}/status", params={"new_status": status})
+def set_status(admin_api, order_id, status):
+    return admin_api.patch(f"/orders/{order_id}/status", params={"new_status": status})
 
 
-def make_ready(api, order_id):
+def make_ready(admin_api, order_id):
     for status in ("confirmed", "preparing", "ready"):
-        assert set_status(api, order_id, status).status_code == 200
+        assert set_status(admin_api, order_id, status).status_code == 200
 
 
 def assert_checkout_refused(api, data_files, status_code=409):
@@ -63,8 +71,8 @@ def assert_checkout_refused(api, data_files, status_code=409):
 
 # --- Successful checkout ---
 
-def test_checkout_of_several_items_creates_one_complete_order(api, data_files):
-    edit_item(api, FRIES, available=True)
+def test_checkout_of_several_items_creates_one_complete_order(api, admin_api, data_files):
+    edit_item(admin_api, FRIES, available=True)
     add_to_cart(api, BURGER, 2)
     add_to_cart(api, FRIES, 3)
 
@@ -154,15 +162,15 @@ def test_unavailable_item_cannot_be_added_to_the_cart(api, data_files):
 
 
 @pytest.mark.parametrize("fix", ["restore item", "remove item"])
-def test_checkout_succeeds_once_the_unavailable_item_is_resolved(api, fix):
-    edit_item(api, FRIES, available=True)
+def test_checkout_succeeds_once_the_unavailable_item_is_resolved(api, admin_api, fix):
+    edit_item(admin_api, FRIES, available=True)
     add_to_cart(api, BURGER)
     add_to_cart(api, FRIES)
-    edit_item(api, FRIES, available=False)
+    edit_item(admin_api, FRIES, available=False)
     assert api.post(CHECKOUT).status_code == 409
 
     if fix == "restore item":
-        edit_item(api, FRIES, available=True)
+        edit_item(admin_api, FRIES, available=True)
         expected_total = 13.98
     else:
         assert api.delete(f"{CART}/items/{FRIES}{CART_QUERY}&menu_id=1").status_code == 200
@@ -175,8 +183,8 @@ def test_checkout_succeeds_once_the_unavailable_item_is_resolved(api, fix):
 
 # --- Recalculated totals ---
 
-def test_totals_follow_every_cart_change(api):
-    edit_item(api, FRIES, available=True)
+def test_totals_follow_every_cart_change(api, admin_api):
+    edit_item(admin_api, FRIES, available=True)
 
     assert add_to_cart(api, BURGER, 1).json()["total"] == 9.99
     assert add_to_cart(api, BURGER, 1).json()["total"] == 19.98
@@ -188,16 +196,16 @@ def test_totals_follow_every_cart_change(api):
     assert api.delete(f"{CART}{CART_QUERY}").json()["total"] == 0
 
 
-def test_totals_are_rounded_to_cents(api):
-    edit_item(api, BURGER, price=0.1)
+def test_totals_are_rounded_to_cents(api, admin_api):
+    edit_item(admin_api, BURGER, price=0.1)
 
     assert add_to_cart(api, quantity=3).json()["total"] == 0.3
     assert api.post(CHECKOUT).json()["total"] == 0.3
 
 
-def test_cart_and_checkout_follow_a_menu_price_change(api):
+def test_cart_and_checkout_follow_a_menu_price_change(api, admin_api):
     add_to_cart(api, quantity=1)
-    edit_item(api, BURGER, price=20.0, name="Renamed Burger")
+    edit_item(admin_api, BURGER, price=20.0, name="Renamed Burger")
 
     for cart in (api.get(f"{CART}{CART_QUERY}").json(), api.post(f"{CART}{CART_QUERY}").json(),
                  add_to_cart(api, quantity=1).json()):
@@ -236,10 +244,10 @@ VALID_TRANSITIONS = [
 
 
 @pytest.mark.parametrize("current, new", VALID_TRANSITIONS)
-def test_valid_transition_is_saved(api, data_files, current, new):
+def test_valid_transition_is_saved(api, admin_api, data_files, current, new):
     order_id = put_order_in_status(api, data_files, current)
 
-    response = set_status(api, order_id, new)
+    response = set_status(admin_api, order_id, new)
 
     assert response.status_code == 200
     assert response.json()["status"] == new
@@ -256,11 +264,11 @@ INVALID_TRANSITIONS = [
 
 
 @pytest.mark.parametrize("current, new", INVALID_TRANSITIONS)
-def test_invalid_transition_is_refused_and_changes_nothing(api, data_files, current, new):
+def test_invalid_transition_is_refused_and_changes_nothing(api, admin_api, data_files, current, new):
     order_id = put_order_in_status(api, data_files, current)
     before = read(data_files["orders"])
 
-    assert set_status(api, order_id, new).status_code == 409
+    assert set_status(admin_api, order_id, new).status_code == 409
     assert read(data_files["orders"]) == before
 
 
@@ -287,25 +295,25 @@ def assert_states(data_files, order_status, delivery_status):
     assert order.get("delivery", {}).get("status") == delivery_status
 
 
-def test_order_and_delivery_stay_consistent_from_checkout_to_completion(api, data_files):
+def test_order_and_delivery_stay_consistent_from_checkout_to_completion(api, admin_api, data_files):
     order = place_order(api)
     path = f"/orders/{order['orderId']}/delivery"
-    make_ready(api, order["orderId"])
+    make_ready(admin_api, order["orderId"])
     assert_states(data_files, "ready", None)
 
-    assert api.post(path).status_code == 201
+    assert admin_api.post(path).status_code == 201
     assert_states(data_files, "ready", "pending")
 
-    assert api.patch(f"{path}/driver", json={"driver_id": 12}).status_code == 200
+    assert admin_api.patch(f"{path}/driver", json={"driver_id": 12}).status_code == 200
     assert_states(data_files, "ready", "assigned")
 
-    assert api.patch(f"{path}/driver", json={"driver_id": 13}).status_code == 200
+    assert admin_api.patch(f"{path}/driver", json={"driver_id": 13}).status_code == 200
     assert api.get(path).json()["driver_id"] == 13
 
-    assert api.patch(f"{path}/status", json={"status": "out_for_delivery"}).status_code == 200
+    assert admin_api.patch(f"{path}/status", json={"status": "out_for_delivery"}).status_code == 200
     assert_states(data_files, "out_for_delivery", "out_for_delivery")
 
-    assert api.post(f"{path}/complete").status_code == 200
+    assert admin_api.post(f"{path}/complete").status_code == 200
     assert_states(data_files, "delivered", "delivered")
 
     saved = read(data_files["orders"])[0]
@@ -316,10 +324,10 @@ def test_order_and_delivery_stay_consistent_from_checkout_to_completion(api, dat
 
 
 @pytest.mark.parametrize("status", [s for s in ALL_STATUSES if s != "ready"])
-def test_delivery_can_only_be_created_for_a_ready_order(api, data_files, status):
+def test_delivery_can_only_be_created_for_a_ready_order(api, admin_api, data_files, status):
     order_id = put_order_in_status(api, data_files, status)
 
-    assert api.post(f"/orders/{order_id}/delivery").status_code == 409
+    assert admin_api.post(f"/orders/{order_id}/delivery").status_code == 409
     assert "delivery" not in read(data_files["orders"])[0]
 
 
@@ -327,26 +335,26 @@ def test_delivery_can_only_be_created_for_a_ready_order(api, data_files, status)
     ("PATCH", "/status", {"status": "out_for_delivery"}),
     ("POST", "/complete", None),
 ])
-def test_delivery_steps_cannot_be_skipped(api, data_files, method, suffix, body):
+def test_delivery_steps_cannot_be_skipped(api, admin_api, data_files, method, suffix, body):
     order = place_order(api)
-    make_ready(api, order["orderId"])
+    make_ready(admin_api, order["orderId"])
     path = f"/orders/{order['orderId']}/delivery"
-    assert api.post(path).status_code == 201
+    assert admin_api.post(path).status_code == 201
     before = read(data_files["orders"])
 
-    assert api.request(method, path + suffix, json=body).status_code == 409
+    assert admin_api.request(method, path + suffix, json=body).status_code == 409
     assert read(data_files["orders"]) == before
 
 
 @pytest.mark.parametrize("failing_step", ["dispatch", "complete"])
-def test_failed_delivery_save_leaves_order_and_delivery_in_step(api, data_files, monkeypatch, failing_step):
+def test_failed_delivery_save_leaves_order_and_delivery_in_step(api, admin_api, data_files, monkeypatch, failing_step):
     order = place_order(api)
-    make_ready(api, order["orderId"])
+    make_ready(admin_api, order["orderId"])
     path = f"/orders/{order['orderId']}/delivery"
-    api.post(path)
-    api.patch(f"{path}/driver", json={"driver_id": 12})
+    admin_api.post(path)
+    admin_api.patch(f"{path}/driver", json={"driver_id": 12})
     if failing_step == "complete":
-        api.patch(f"{path}/status", json={"status": "out_for_delivery"})
+        admin_api.patch(f"{path}/status", json={"status": "out_for_delivery"})
     before = read(data_files["orders"])
 
     def fail_save(orders):
@@ -355,9 +363,9 @@ def test_failed_delivery_save_leaves_order_and_delivery_in_step(api, data_files,
     monkeypatch.setattr(order_repository, "write_orders_file", fail_save)
 
     if failing_step == "dispatch":
-        response = api.patch(f"{path}/status", json={"status": "out_for_delivery"})
+        response = admin_api.patch(f"{path}/status", json={"status": "out_for_delivery"})
     else:
-        response = api.post(f"{path}/complete")
+        response = admin_api.post(f"{path}/complete")
 
     assert response.status_code == 500
     assert read(data_files["orders"]) == before
@@ -398,8 +406,8 @@ def representative_orders(data_files):
     return orders
 
 
-def test_revenue_counts_only_delivered_orders_with_exact_cents(api, representative_orders):
-    report = api.get("/reports/revenue-by-restaurant").json()["revenue_by_restaurant"]
+def test_revenue_counts_only_delivered_orders_with_exact_cents(admin_api, representative_orders):
+    report = admin_api.get("/reports/revenue-by-restaurant").json()["revenue_by_restaurant"]
 
     assert [(r["restaurant_id"], r["restaurant_name"], Decimal(r["revenue"])) for r in report] == [
         (101, "Test Bistro", Decimal("33.96")),
@@ -407,8 +415,8 @@ def test_revenue_counts_only_delivered_orders_with_exact_cents(api, representati
     ]
 
 
-def test_item_quantities_include_every_order_except_cancelled(api, representative_orders):
-    report = api.get("/reports/most-ordered-items").json()["most_ordered_items"]
+def test_item_quantities_include_every_order_except_cancelled(admin_api, representative_orders):
+    report = admin_api.get("/reports/most-ordered-items").json()["most_ordered_items"]
 
     assert [(r["restaurant_id"], r["name"], r["quantity_ordered"]) for r in report] == [
         (102, "Pie", 7),
@@ -417,8 +425,8 @@ def test_item_quantities_include_every_order_except_cancelled(api, representativ
     ]
 
 
-def test_status_counts_cover_every_order(api, representative_orders):
-    counts = api.get("/reports/orders-by-status").json()["order_counts"]
+def test_status_counts_cover_every_order(admin_api, representative_orders):
+    counts = admin_api.get("/reports/orders-by-status").json()["order_counts"]
 
     assert counts == {"cancelled": 1, "delivered": 4, "out_for_delivery": 1, "pending": 1}
     assert sum(counts.values()) == len(representative_orders)

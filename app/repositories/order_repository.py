@@ -23,6 +23,10 @@ def get_orders_by_customer(customer_id: int, file_path=None) -> list[dict]:
     return [o for o in read_orders_file(file_path) if o["customerId"] == customer_id]
 
 
+def get_orders_by_restaurant(restaurant_id: int, file_path=None) -> list[dict]:
+    return [o for o in read_orders_file(file_path) if o["restaurant_id"] == restaurant_id]
+
+
 def add_order(build: Callable[[int], dict]) -> dict:
     """Save the order returned by `build(order_id)` under the next free id."""
     with _store.lock:

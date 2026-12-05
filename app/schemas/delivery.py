@@ -23,3 +23,9 @@ class Delivery(BaseModel):
     order_id: int
     driver_id: int | None = None
     status: DeliveryStatus
+
+
+class DeliveryOrderSummary(BaseModel):
+    orderId: int
+    restaurant_name: str
+    status: str

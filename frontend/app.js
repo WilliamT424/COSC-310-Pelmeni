@@ -3,7 +3,10 @@ const view = document.getElementById("view");
 // Small helpers -------------------------------------------------------------
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
-  Object.assign(node, props);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "role" || key.startsWith("aria-")) node.setAttribute(key, value);
+    else node[key] = value;
+  }
   for (const child of children) {
     node.append(child);
   }
@@ -12,20 +15,22 @@ function el(tag, props = {}, ...children) {
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
+
   const token = PelmeniAuth.getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
-
-  const response = await fetch(path, { ...options, headers });
-
+   const response = await fetch(path, {
+     ...options,
+     headers
+   });
+  
   if (!response.ok) {
+    if (response.status === 401 && token && token === PelmeniAuth.getToken()) PelmeniAuth.logout();
     let detail = response.statusText;
     try {
       const body = await response.json();
       if (typeof body.detail === "string") detail = body.detail;
       else if (Array.isArray(body.detail)) detail = body.detail.map(d => d.msg).join(", ");
     } catch (_) { /* non-JSON error body */ }
-    // A rejected token is of no further use, unless a newer sign-in has replaced it
-    if (response.status === 401 && token && PelmeniAuth.getToken() === token) PelmeniAuth.logout();
     const error = new Error(`${response.status}: ${detail}`);
     error.status = response.status;
     throw error;
@@ -87,8 +92,10 @@ async function detailView(id) {
     el("h2", {}, restaurant.name),
     el("p", { className: "muted" },
       `${restaurant.cuisine} · rating ${restaurant.rating} · ${restaurant.deliveryTime} min delivery`),
-    el("p", {}, el("a", { href: `#/restaurant/${id}/edit` }, "Edit restaurant")),
-    el("p", {}, el("a", { href: `#/cart/${id}` }, "View My Cart")),
+    ...(canManageRestaurant(id)
+      ? [el("p", {}, el("a", { href: `#/restaurant/${id}/edit` }, "Edit restaurant"))]
+      : []),
+    ...(isManager() ? [] : [el("p", {}, el("a", { href: `#/cart/${id}` }, "View My Cart"))]),
     el("h3", {}, "Menu"),
     menusBox,
   );
@@ -106,7 +113,8 @@ async function detailView(id) {
       await api(`/restaurants/${id}/menus/${menu.id}/items`, jsonRequest("POST", data));
       detailView(id);
     });
-    menusBox.append(el("h4", {}, menu.name), list, el("details", {}, el("summary", {}, "Add item"), addForm));
+    menusBox.append(el("h4", {}, menu.name), list);
+    if (canManageRestaurant(id)) menusBox.append(el("details", {}, el("summary", {}, "Add item"), addForm));
     try {
       // Items come from the dedicated menu-items endpoint
       const items = await api(`/restaurants/${id}/menus/${menu.id}/items`);
@@ -124,8 +132,8 @@ function jsonRequest(method, body) {
 // Cart API functions --------------------------------------------------------
 
 async function getCustomerId() {
-  const customer = await api("/auth/me");
-  return customer.customerId;
+  const user = await PelmeniAuth.getCurrentUser();
+  return user.userId;
 }
 
 async function getCart(restaurantId) {
@@ -133,6 +141,15 @@ async function getCart(restaurantId) {
 
   return api(
     `/customers/${customerId}/cart?restaurant_id=${restaurantId}`
+  );
+}
+
+async function createOrGetCart(restaurantId) {
+  const customerId = await getCustomerId();
+
+  return api(
+    `/customers/${customerId}/cart?restaurant_id=${restaurantId}`,
+    { method: "POST" }
   );
 }
 
@@ -197,12 +214,12 @@ function itemCard(restaurantId, menuId, item) {
     el("div", { className: "muted" }, item.description + (item.available ? "" : " (unavailable)")),
   );
 
-  if (item.available) {
+  if (item.available && !isManager()) {
     const addButton = el("button", { type: "button" }, "Add to Cart");
 
     addButton.addEventListener("click", async () => {
       if (!PelmeniAuth.isLoggedIn()) {
-        location.hash = "#/login";
+        redirectToSignIn();
         return;
       }
 
@@ -210,6 +227,7 @@ function itemCard(restaurantId, menuId, item) {
       addButton.textContent = "Adding...";
 
       try {
+        await createOrGetCart(restaurantId);
         await addToCart(restaurantId, menuId, item.id, 1);
 
         addButton.textContent = "Added ✓";
@@ -227,7 +245,7 @@ function itemCard(restaurantId, menuId, item) {
     await api(`/restaurants/${restaurantId}/menus/${menuId}/items/${item.id}`, jsonRequest("PATCH", data));
     detailView(restaurantId);
   });
-  card.append(el("details", {}, el("summary", {}, "Edit"), editForm));
+  if (canManageRestaurant(restaurantId)) card.append(el("details", {}, el("summary", {}, "Edit"), editForm));
   return card;
 }
 
@@ -266,7 +284,7 @@ const MAX_ITEM_QUANTITY = 99; // same limit the server enforces
 
 async function cartView(restaurantId) {
   if (!PelmeniAuth.isLoggedIn()) {
-    location.hash = "#/login";
+    redirectToSignIn();
     return;
   }
 
@@ -377,7 +395,7 @@ async function cartView(restaurantId) {
         } catch (err) {
           alert(err.message);
         }
-      });
+      });      
 
       container.replaceChildren(
         el("h2", {}, "My Cart"),
@@ -428,7 +446,7 @@ async function ordersView() {
           el("p", {}, `Total: $${order.total.toFixed(2)}`)
         );
 
-        const placedDate = order.created_at
+                const placedDate = order.created_at
           ? new Date(order.created_at).toLocaleString("en-CA", {
               month: "short",
               day: "numeric",
@@ -441,6 +459,10 @@ async function ordersView() {
         orderCard.append(
           el("p", {}, `Placed: ${placedDate}`)
         );
+
+        if (canCancel(order)) {
+          orderCard.append(statusButton(order.orderId, "cancelled", ordersView));
+        }
 
         container.append(orderCard);
       }
@@ -488,22 +510,70 @@ async function formView(id) {
 }
 
 // Router --------------------------------------------------------------------
+
+// Returns why the signed-in user may not open this page, or null if they may
+function accessError([page, id, action]) {
+  if (page === "new" || page === "users") {
+    return isAdmin() ? null : "This page requires an administrator account.";
+  }
+  if (page === "reports" || page === "manage-orders") {
+    return isManager() ? null : "This page requires a restaurant owner or administrator account.";
+  }
+  if (page === "restaurant" && action === "edit") {
+    return canManageRestaurant(id) ? null : "You can only edit a restaurant you manage.";
+  }
+  if (page === "cart" || page === "orders") {
+    return currentUser?.role === "customer" ? null : "This page requires a customer account.";
+  }
+  return null;
+}
+
+function requiresSignIn([page, , action]) {
+  return ["new", "users", "reports", "manage-orders", "cart", "orders"].includes(page) ||
+    (page === "restaurant" && action === "edit");
+}
+
 async function route() {
-  const parts = location.hash.replace(/^#\//, "").split("/").filter(Boolean);
+  const requestedHash = location.hash;
+  const token = PelmeniAuth.getToken();
+  const parts = requestedHash.replace(/^#\//, "").split("/").filter(Boolean);
   try {
+    if (token && currentUser === null) {
+      try {
+        const user = await PelmeniAuth.getCurrentUser();
+        if (token !== PelmeniAuth.getToken() || requestedHash !== location.hash) return;
+        currentUser = user;
+        updateAuthNavigation();
+      } catch (err) {
+        if (err.status !== 401) throw err;
+        if (requestedHash !== location.hash) return;
+      }
+    }
+    if (requiresSignIn(parts) && !PelmeniAuth.isLoggedIn()) {
+      redirectToSignIn();
+      return;
+    }
+    const denied = accessError(parts);
+    if (denied) {
+      view.replaceChildren(el("h2", {}, "Access denied"), el("p", { role: "alert" }, denied));
+      return;
+    }
     if (parts.length === 0) await listView();
     else if (parts[0] === "new") await formView(null);
-    else if (parts[0] === "register") registerView();
+    else if (parts[0] === "register") registrationView();
     else if (parts[0] === "restaurant" && parts[2] === "edit") await formView(parts[1]);
     else if (parts[0] === "restaurant") await detailView(parts[1]);
     else if (parts[0] === "login") loginView();
     else if (parts[0] === "account") await accountView();
     else if (parts[0] === "cart") await cartView(parts[1]);
     else if (parts[0] === "orders") await ordersView();
+    else if (parts[0] === "delivery") await deliveryView(parts[1]);
     else if (parts[0] === "reports") await reportsView();
+    else if (parts[0] === "manage-orders") await manageOrdersView(parts[1]);
+    else if (parts[0] === "users") await usersView(parts[1]);
     else view.replaceChildren(el("p", {}, "Page not found."));
   } catch (err) {
-    showError(err);
+    if (requestedHash === location.hash) showError(err);
   }
 }
 

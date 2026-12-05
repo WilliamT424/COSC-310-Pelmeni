@@ -1,4 +1,4 @@
-from app.errors import ConflictError, ForbiddenError, NotFoundError
+from app.errors import ConflictError, NotFoundError
 from app.repositories import order_repository
 from app.schemas.order import OrderStatus
 
@@ -19,10 +19,6 @@ class OrderNotFound(NotFoundError):
     pass
 
 
-class OrderAccessDenied(ForbiddenError):
-    pass
-
-
 class InvalidOrderTransition(ConflictError):
     pass
 
@@ -31,13 +27,10 @@ def retrieve_order(order_id: int) -> dict | None:
     return order_repository.get_order(order_id)
 
 
-def retrieve_order_for_customer(order_id: int, customer_id: int) -> dict:
-    """The single ownership rule for orders and their deliveries."""
+def require_order(order_id: int) -> dict:
     order = retrieve_order(order_id)
     if order is None:
         raise OrderNotFound(f"Order {order_id} not found")
-    if order["customerId"] != customer_id:
-        raise OrderAccessDenied("You cannot access another customer's order")
     return order
 
 
@@ -45,9 +38,7 @@ def retrieve_customer_orders(customer_id: int) -> list[dict]:
     return order_repository.get_orders_by_customer(customer_id)
 
 
-def update_order_status(order_id: int, customer_id: int, new_status: OrderStatus) -> dict:
-    retrieve_order_for_customer(order_id, customer_id)
-
+def update_order_status(order_id: int, new_status: OrderStatus) -> dict:
     def transition(order: dict):
         current = order["status"]
         if DELIVERY_STATUS_TRANSITIONS.get(current) == new_status:
