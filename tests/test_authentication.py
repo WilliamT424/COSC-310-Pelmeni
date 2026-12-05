@@ -62,7 +62,8 @@ def test_login_missing_fields_returns_422(auth_client, body):
 def test_me_returns_authenticated_customer(auth_client, email, customer_id, name):
     response = auth_client.get(ME_PATH, headers=bearer(token_for(auth_client, email)))
     assert response.status_code == 200
-    assert response.json() == {"customerId": customer_id, "name": name, "email": email}
+    assert response.json() == {"customerId": customer_id, "name": name, "email": email,
+                               "role": "manager" if customer_id == MORGAN_ID else "customer"}
 
 def test_me_distinguishes_between_customers(auth_client):
     casey = token_for(auth_client, CASEY_EMAIL)
@@ -123,3 +124,4 @@ def test_me_ignores_spoofed_identity_headers(auth_client):
     body = auth_client.get(ME_PATH, headers=spoofed).json()
     assert body["customerId"] == CASEY_ID
     assert body["email"] == CASEY_EMAIL
+    assert body["role"] == "customer"

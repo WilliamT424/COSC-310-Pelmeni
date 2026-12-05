@@ -61,3 +61,12 @@ def require_customer_ownership(customer_id: int,customer=Depends(get_current_use
         )
 
     return customer
+
+def get_user_role(user: dict) -> str:
+    return "manager" if user.get("role") == "manager" else "customer"
+
+
+def require_manager(user=Depends(get_current_user)):
+    if get_user_role(user) != "manager":
+        raise HTTPException(status_code=403, detail="Manager access required")
+    return user
