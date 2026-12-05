@@ -100,7 +100,7 @@ Base URL: `http://127.0.0.1:8000`. All request and response bodies are JSON. Err
 
 ### Authentication
 
-Sign in with `POST /auth/login` and send the token as `Authorization: Bearer <access_token>`. Tokens expire after 30 minutes. Endpoints marked **Yes** in the Auth column below return 401 without a valid token for an active customer, and 403 when the resource belongs to another customer (delivery endpoints return 404 instead).
+Sign in with `POST /auth/login` and send the token as `Authorization: Bearer <access_token>`. Tokens expire after 30 minutes. Endpoints that require authentication return 401 without a valid token for an active user, and 403 when the user's role or ownership does not permit the request.
 
 ### Models
 
@@ -118,7 +118,7 @@ Sign in with `POST /auth/login` and send the token as `Authorization: Bearer <ac
 
 **Menu Item** — `id` (int, assigned by the server within its menu), `name` (non-empty string), `description` (string, default `""`), `price` (float, ≥ 0), `available` (bool, default `true`)
 
-**Customer** — `customerId` (int, assigned by the server), `name`, `email` (unique), `deliveryAddress` (`street`, `city`, `province`, `postal_code`, `country`), `status` (bool, `false` once deactivated). All text fields are non-empty.
+**User** — `userId` (int, assigned by the server), `name`, `email` (unique), `role` (`customer`, `restaurant-owner` or `admin`), `status` (bool, `false` once deactivated). Customers also have `deliveryAddress` (`street`, `city`, `province`, `postal_code`, `country`); restaurant owners have `restaurant_id`. All text fields are non-empty.
 
 **Cart** — `id`, `customerId`, `restaurant_id`, `items` (list of `{menu_item_id, menu_id, name, price, quantity}`), `subtotal`, `total`
 
@@ -153,21 +153,21 @@ Sign in with `POST /auth/login` and send the token as `Authorization: Bearer <ac
 | GET | `/restaurants/{restaurant_id}/menus` | No | The restaurant's menus, each with its items (`[]` if it has none) | 200 | 404 restaurant not found |
 | GET | `/restaurants/{restaurant_id}/menus/{menu_id}/items` | No | Items of one menu | 200 | 404 menu not found |
 | GET | `/restaurants/{restaurant_id}/menus/{menu_id}/items/{item_id}` | No | One menu item | 200 | 404 menu or item not found |
-| POST | `/restaurants` | No | Create a restaurant. Body: `name`, `rating`, `cuisine`, `deliveryTime` (an `id` in the body is ignored) | 201 + Restaurant | 422 invalid or missing field |
-| PATCH | `/restaurants/{restaurant_id}` | No | Update only the provided fields. Body: any of `name`, `rating`, `cuisine`, `deliveryTime`; the id cannot be changed and a provided field cannot be `null` | 200 + Restaurant | 404 not found, 422 invalid value |
-| POST | `/restaurants/{restaurant_id}/menus/{menu_id}/items` | No | Add a menu item. Body: `name`, `price`, optional `description`, `available` | 201 + Menu Item | 404 menu not found, 422 invalid item |
-| PATCH | `/restaurants/{restaurant_id}/menus/{menu_id}/items/{item_id}` | No | Update only the provided fields of a menu item | 200 + Menu Item | 404 menu or item not found, 422 invalid value |
+| POST | `/restaurants` | Admin | Create a restaurant. Body: `name`, `rating`, `cuisine`, `deliveryTime` (an `id` in the body is ignored) | 201 + Restaurant | 422 invalid or missing field |
+| PATCH | `/restaurants/{restaurant_id}` | Owner or admin | Update only the provided fields. Body: any of `name`, `rating`, `cuisine`, `deliveryTime`; the id cannot be changed and a provided field cannot be `null` | 200 + Restaurant | 404 not found, 422 invalid value |
+| POST | `/restaurants/{restaurant_id}/menus/{menu_id}/items` | Owner or admin | Add a menu item. Body: `name`, `price`, optional `description`, `available` | 201 + Menu Item | 404 menu not found, 422 invalid item |
+| PATCH | `/restaurants/{restaurant_id}/menus/{menu_id}/items/{item_id}` | Owner or admin | Update only the provided fields of a menu item | 200 + Menu Item | 404 menu or item not found, 422 invalid value |
 
-**Customers and authentication**
+**Users and authentication**
 
 | Method | Path | Auth | Description | Success | Errors |
 | --- | --- | --- | --- | --- | --- |
-| POST | `/customers` | No | Register. Body: `name`, `email`, `password` (8+ characters), `street`, `city`, `province`, `postal_code`, `country` | 201 + Customer | 409 email already registered, 422 invalid data |
+| POST | `/users` | No | Register a customer. Body: `name`, `email`, `password` (8+ characters), `street`, `city`, `province`, `postal_code`, `country` | 201 + User | 409 email already registered, 422 invalid data |
 | POST | `/auth/login` | No | Body: `email`, `password`. Returns `access_token` and `token_type` | 200 | 401 wrong credentials or inactive account |
-| GET | `/auth/me` | Yes | The signed-in account's `customerId`, `name`, `email` and `role` | 200 | |
-| GET | `/customers/{customer_id}` | Yes | One customer | 200 + Customer | |
-| PATCH | `/customers/{customer_id}` | Yes | Update only the provided fields. Body: any of `name`, `email`, `street`, `city`, `province`, `postal_code`, `country` | 200 + Customer | 409 email in use, 422 invalid data |
-| PATCH | `/customers/{customer_id}/deactivate` | Yes | Deactivate the account | 200 + Customer | |
+| GET | `/auth/me` | Yes | The signed-in account's `userId`, `name`, `email` and `role`, plus `restaurant_id` for restaurant owners | 200 | |
+| GET | `/users/{user_id}` | Self or admin | One user | 200 + User | 403 not permitted, 404 not found |
+| PATCH | `/users/{user_id}` | Self or admin | Update only the provided fields. Body: any of `name`, `email`, `street`, `city`, `province`, `postal_code`, `country` | 200 + User | 403 not permitted, 404 not found, 409 email in use, 422 invalid data |
+| POST | `/users/{user_id}/deactivate` | Self or admin | Deactivate the account | 200 + User | 403 not permitted, 404 not found |
 
 **Cart and checkout**
 
@@ -188,12 +188,12 @@ Sign in with `POST /auth/login` and send the token as `Authorization: Bearer <ac
 | GET | `/orders/{order_id}` | Yes | One order | 200 + Order | 404 order not found |
 | GET | `/customers/{customer_id}/orders` | Yes | A customer's orders, oldest first, as `{"orders": [Order]}` (empty list if none) | 200 | |
 | PATCH | `/orders/{order_id}/status?new_status=` | Yes | Move the order to `confirmed`, `preparing`, `ready` or `cancelled` | 200 + Order | 404 order not found, 409 transition not allowed, 500 not saved |
-| POST | `/orders/{order_id}/delivery` | Manager | Create the delivery for a `ready` order | 201 + Delivery | 404 order not found, 409 order not ready or delivery exists |
-| GET | `/deliveries` | Manager | Delivery queue, or one order summary with `order_id` | 200 | 403 role required, 404 order not found |
-| GET | `/orders/{order_id}/delivery` | Yes | The order's delivery (owner or manager) | 200 + Delivery | 404 not found |
-| PATCH | `/orders/{order_id}/delivery/driver` | Manager | Assign or change the driver before dispatch. Body: `driver_id` | 200 + Delivery | 404 not found, 409 not allowed now |
-| PATCH | `/orders/{order_id}/delivery/status` | Manager | Dispatch. Body: `{"status": "out_for_delivery"}` | 200 + Delivery | 404 not found, 409 order not ready or no driver |
-| POST | `/orders/{order_id}/delivery/complete` | Manager | Mark as delivered (repeating it is harmless) | 200 + Delivery | 404 not found, 409 not out for delivery |
+| POST | `/orders/{order_id}/delivery` | Owner or admin | Create the delivery for a `ready` order | 201 + Delivery | 404 order not found, 409 order not ready or delivery exists |
+| GET | `/deliveries` | Owner or admin | Delivery queue, or one order summary with `order_id` | 200 | 403 role required, 404 order not found |
+| GET | `/orders/{order_id}/delivery` | Yes | The order's delivery (its customer, the restaurant's owner, or an admin) | 200 + Delivery | 404 not found |
+| PATCH | `/orders/{order_id}/delivery/driver` | Owner or admin | Assign or change the driver before dispatch. Body: `driver_id` | 200 + Delivery | 404 not found, 409 not allowed now |
+| PATCH | `/orders/{order_id}/delivery/status` | Owner or admin | Dispatch. Body: `{"status": "out_for_delivery"}` | 200 + Delivery | 404 not found, 409 order not ready or no driver |
+| POST | `/orders/{order_id}/delivery/complete` | Owner or admin | Mark as delivered (repeating it is harmless) | 200 + Delivery | 404 not found, 409 not out for delivery |
 
 **Reporting**
 
@@ -253,7 +253,7 @@ data/carts.json         # active customer carts
 data/orders.json        # order history and checkout snapshots
 ```
 
-The seed data includes 10 customers, restaurant owners `11` and `12` assigned to restaurants `1` and `2`, and admin `13`. The seeded owner and admin records have no password hashes. Tests use isolated credentials for role-based access.
+The seed data includes 10 customers, restaurant owners `11` and `12` assigned to restaurants `1` and `2`, and admin `13`. Only customers `1`–`5` have password hashes; the other seeded records, including the owners and admin, cannot sign in. Tests use isolated credentials for role-based access.
 
 ## Running tests
 
@@ -263,7 +263,7 @@ Run the test suite with pytest:
 python -m pytest
 ```
 
-The suite covers restaurant and menu operations, user account services and repositories, authentication and authorization, cart and checkout workflows, order retrieval and status transitions, delivery management, reporting, historical order integrity, persistence and failure handling, invalid input and not-found cases, and the frontend. Some tests are marked as expected failures for known limitations, including restaurant and menu write endpoints that do not yet require authentication. GitHub Actions (`.github/workflows/python-app.yml`) runs flake8 and pytest on pushes and pull requests to `main`.
+The suite covers restaurant and menu operations, user account services and repositories, authentication and authorization, cart and checkout workflows, order retrieval and status transitions, delivery management, reporting, historical order integrity, persistence and failure handling, invalid input and not-found cases, and the frontend. GitHub Actions (`.github/workflows/python-app.yml`) runs flake8 and pytest on pushes and pull requests to `main`.
 
 ## Repository Structure
 

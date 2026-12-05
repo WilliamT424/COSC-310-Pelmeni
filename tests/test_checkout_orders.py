@@ -1,7 +1,9 @@
 from copy import deepcopy
 from datetime import datetime
+from threading import Thread
 from types import SimpleNamespace
 import pytest
+from app.repositories.order_repository import order_file_lock
 from app.services.checkout_services import CartNotFound, CustomerNotFound, InvalidCart, checkout
 
 
@@ -185,3 +187,34 @@ def test_checkout_still_returns_saved_order_if_clearing_cart_fails(checkout_stat
     monkeypatch.setattr("app.services.checkout_services.clear_cart", failing_clear)
     order = checkout(7, 101)
     assert checkout_state["orders"] == [order]
+
+
+def test_checkout_holds_order_lock_while_reading_and_writing(checkout_state, monkeypatch):
+    held = []
+
+    def other_thread_is_blocked():
+        acquired = []
+
+        def attempt():
+            if order_file_lock.acquire(blocking=False):
+                order_file_lock.release()
+                acquired.append(True)
+
+        thread = Thread(target=attempt)
+        thread.start()
+        thread.join()
+        return not acquired
+
+    def read_orders():
+        held.append(other_thread_is_blocked())
+        return []
+
+    monkeypatch.setattr("app.services.checkout_services.read_orders_file", read_orders)
+    monkeypatch.setattr(
+        "app.services.checkout_services.write_orders_file",
+        lambda orders: held.append(other_thread_is_blocked()),
+    )
+
+    checkout(7, 101)
+
+    assert held == [True, True]

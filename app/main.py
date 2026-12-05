@@ -76,7 +76,8 @@ async def create_user_route(new_user: UserCreate):
     response_model=User,
     summary="Update a user",
     description="Updates provided user profile and delivery-address fields. The user's role cannot be changed through this route.",
-    responses={404: {"description": "User not found"}, 422: {"description": "Invalid user data"}},
+    responses={404: {"description": "User not found"}, 409: {"description": "An account with this email already exists"},
+               422: {"description": "Invalid user data"}},
 )
 async def update_user_route(
     user_id: Annotated[int, APIPath(description="ID of the user to update.")],
@@ -426,8 +427,15 @@ async def get_customer_orders_route(customer_id: int, current_user=Depends(requi
 
     return {"orders": orders}
 
-@app.patch("/orders/{order_id}/status", response_model=Order)
-async def update_order_status_route(order_id: int, new_status: str, current_user=Depends(require_order_status_access)):
+@app.patch(
+    "/orders/{order_id}/status",
+    response_model=Order,
+    summary="Update order status",
+    responses={401: {"description": "Not authenticated"}, 403: {"description": "Insufficient permissions"},
+               404: {"description": "Order not found"}, 409: {"description": "Invalid order transition"},
+               500: {"description": "Persistence failure"}},
+)
+async def update_order_status_route(order_id: int, new_status: OrderStatus, current_user=Depends(require_order_status_access)):
     try:
         order = retrieve_order(order_id)
         if order is None:
@@ -444,7 +452,7 @@ async def update_order_status_route(order_id: int, new_status: str, current_user
         elif current_user["role"] != "admin":
             raise HTTPException(status_code=403, detail="Insufficient permissions")
 
-        return update_order_status(order_id, new_status)
+        return update_order_status(order_id, new_status.value)
     except OrderNotFound as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except InvalidOrderTransition as error:
