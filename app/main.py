@@ -10,9 +10,9 @@ from app.services.checkout_services import checkout, CheckoutError, CustomerNotF
 from app.schemas.menu import menuItem, MenuItemCreate, MenuItemUpdate
 from app.schemas.restaurant import Restaurant, RestaurantCreate, RestaurantUpdate
 from app.schemas.user import User, UserCreate, UserUpdate
-from app.services.user_services import deactivate_user, get_user, register_new_user, update_user
+from app.services.user_services import deactivate_user, get_user, register_new_user, update_user, DuplicateEmail
 from app.services.auth_services import authenticate_user, create_access_token
-from app.dependencies.dependencies import get_current_user, require_customer_ownership, require_user_access, require_role
+from app.dependencies.dependencies import check_order_access, get_current_user, require_customer_ownership, require_role, require_user_access, require_restaurant_ownership, require_order_access, require_order_management, require_order_status_access, require_customer_history_access
 from app.schemas.auth import LoginRequest, Token
 from app.schemas.cart import Cart, CartItemCreate, CartItemUpdate
 from app.schemas.order import Order, OrdersResponse, OrderStatus
@@ -76,7 +76,8 @@ async def create_user_route(new_user: UserCreate):
     response_model=User,
     summary="Update a user",
     description="Updates provided user profile and delivery-address fields. The user's role cannot be changed through this route.",
-    responses={404: {"description": "User not found"}, 422: {"description": "Invalid user data"}},
+    responses={404: {"description": "User not found"}, 409: {"description": "An account with this email already exists"},
+               422: {"description": "Invalid user data"}},
 )
 async def update_user_route(
     user_id: Annotated[int, APIPath(description="ID of the user to update.")],
@@ -85,11 +86,14 @@ async def update_user_route(
 ):
     try:
         user = update_user(user_id, updates.model_dump(exclude_unset=True))
+    except DuplicateEmail as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except ValueError as error:
-        status_code = 409 if str(error) == "Email is already in use" else 422
-        raise HTTPException(status_code=status_code, detail=str(error)) from error
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
+
     return user
 
 
@@ -295,7 +299,7 @@ async def clear_customer_cart(
     description="Creates a restaurant and persists it. The id is assigned by the server.",
     responses={422: {"description": "Invalid restaurant data (missing field, rating outside 0-5, negative delivery time, empty name or cuisine)"}},
 )
-async def create_restaurant(new_restaurant: RestaurantCreate):
+async def create_restaurant(new_restaurant: RestaurantCreate, current_user=Depends(require_role("admin"))):
     return create_restaurant_service(new_restaurant)
 
 @app.patch(
@@ -305,7 +309,7 @@ async def create_restaurant(new_restaurant: RestaurantCreate):
     description="Updates only the provided fields of an existing restaurant. The id cannot be changed and provided fields cannot be null.",
     responses={404: {"description": "Restaurant not found"}, 422: {"description": "Invalid restaurant data"}},
 )
-def update_restaurant_route( restaurant_id: int, updates: RestaurantUpdate):
+def update_restaurant_route( restaurant_id: int, updates: RestaurantUpdate, current_user=Depends(require_restaurant_ownership)):
     restaurant = update_restaurant_service(restaurant_id, updates.model_dump(exclude_unset=True))
     if restaurant is None:
         raise HTTPException(status_code=404, detail="Restaurant not found")
@@ -319,7 +323,7 @@ def update_restaurant_route( restaurant_id: int, updates: RestaurantUpdate):
     description="Adds a new item to the given menu. The item id is assigned by the server.",
     responses={404: {"description": "Menu not found for this restaurant"}, 422: {"description": "Invalid item data"}},
 )
-async def add_item_to_menu(restaurant_id: int, menu_id: int, new_item: MenuItemCreate):
+async def add_item_to_menu(restaurant_id: int, menu_id: int, new_item: MenuItemCreate, current_user=Depends(require_restaurant_ownership)):
     item = add_menu_item(restaurant_id, menu_id, new_item)
     if item is None:
         raise HTTPException(status_code=404, detail="Menu not found")
@@ -332,7 +336,7 @@ async def add_item_to_menu(restaurant_id: int, menu_id: int, new_item: MenuItemC
     description="Updates only the provided fields of an existing menu item.",
     responses={404: {"description": "Menu or menu item not found"}, 422: {"description": "Invalid item data"}},
 )
-async def update_item_in_menu(restaurant_id: int, menu_id: int, item_id: int, updates: MenuItemUpdate):
+async def update_item_in_menu(restaurant_id: int, menu_id: int, item_id: int, updates: MenuItemUpdate, current_user=Depends(require_restaurant_ownership)):
     item = update_menu_item(restaurant_id, menu_id, item_id, updates)
     if item is None:
         raise HTTPException(status_code=404, detail="Menu item not found")
@@ -397,21 +401,18 @@ def get_my_account(user=Depends(get_current_user)):
     "/orders/{order_id}",
     response_model=Order,
     summary="Retrieve an order",
-    description="Returns a single order by its ID. Only the customer who placed the order can retrieve it.",
-    responses={401: {"description": "Not authenticated"},
-               403: {"description": "The order belongs to another customer"},
-               404: {"description": "Order not found"}},
+    description=(
+        "Customers can retrieve their own orders, "
+        "restaurant owners can retrieve orders for their restaurant, "
+        "and administrators can retrieve all orders."
+    ),
+    responses={
+        401: {"description": "Not authenticated"},
+        403: {"description": "Order access is not permitted"},
+        404: {"description": "Order not found"},
+    },
 )
-async def get_order_route(order_id: int, customer=Depends(get_current_user)):
-    order = retrieve_order(order_id)
-
-    if order is None:
-        raise HTTPException(status_code=404, detail="Order not found")
-    if customer["role"] == "customer" and order["customerId"] != customer["customerId"]:
-        raise HTTPException(status_code=403, detail="You cannot access another customer's order")
-    if customer["role"] == "restaurant-owner" and order["restaurant_id"] != customer["restaurant_id"]:
-        raise HTTPException(status_code=403, detail="You cannot access another restaurant's order")
-
+async def get_order_route(order: dict = Depends(require_order_access)):
     return order
 
 
@@ -421,14 +422,20 @@ async def get_order_route(order_id: int, customer=Depends(get_current_user)):
     summary="Retrieve a customer's orders",
     description="Returns all orders associated with a customer.",
 )
-async def get_customer_orders_route(customer_id: int, customer=Depends(require_customer_ownership)):
+async def get_customer_orders_route(customer_id: int, current_user=Depends(require_customer_history_access)):
     orders = retrieve_customer_orders(customer_id)
 
     return {"orders": orders}
 
-
-@app.patch("/orders/{order_id}/status", response_model=Order, summary="Update order status", responses={401: {"description": "Not authenticated"}, 403: {"description": "Insufficient permissions"}, 404: {"description": "Order not found"}, 409: {"description": "Invalid order transition"}, 500: {"description": "Persistence failure"}})
-async def update_order_status_route(order_id: int, new_status: OrderStatus, current_user=Depends(get_current_user)):
+@app.patch(
+    "/orders/{order_id}/status",
+    response_model=Order,
+    summary="Update order status",
+    responses={401: {"description": "Not authenticated"}, 403: {"description": "Insufficient permissions"},
+               404: {"description": "Order not found"}, 409: {"description": "Invalid order transition"},
+               500: {"description": "Persistence failure"}},
+)
+async def update_order_status_route(order_id: int, new_status: OrderStatus, current_user=Depends(require_order_status_access)):
     try:
         order = retrieve_order(order_id)
         if order is None:
@@ -454,38 +461,40 @@ async def update_order_status_route(order_id: int, new_status: OrderStatus, curr
         logger.exception("Failed to persist order %s status update", order_id)
         raise HTTPException(status_code=500, detail="Unable to save the order update.") from error
 
-def _run_delivery_operation(operation, order_id: int, current_user: dict, *args):
+def _run_delivery_operation(operation, order_id: int, order: dict, *args):
     try:
-        if current_user["role"] == "restaurant-owner":
-            order = retrieve_order(order_id)
-            if order is not None and order["restaurant_id"] != current_user["restaurant_id"]:
-                raise HTTPException(status_code=403, detail="You cannot access another restaurant's delivery")
-        customer_id = current_user["customerId"] if current_user["role"] == "customer" else None
-        return operation(order_id, customer_id, *args)
+        return operation(order_id, order["customerId"], *args)
+
     except delivery_services.DeliveryNotFound as error:
-        raise HTTPException(status_code=404, detail=str(error)) from error
+        raise HTTPException(
+            status_code=404, detail=str(error)
+        ) from error
+
     except delivery_services.InvalidDeliveryTransition as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
+        raise HTTPException(
+            status_code=409, detail=str(error)
+        ) from error
+
     except OSError as error:
         logger.exception("Delivery operation failed for order %s", order_id)
-        raise HTTPException(status_code=500, detail="Unable to access delivery data.") from error
 
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to access delivery data."
+        ) from error
 
 @app.get("/deliveries", response_model=list[DeliveryOrderSummary], tags=["Delivery"])
 def list_delivery_orders(
     order_id: int | None = None,
-    current_user=Depends(require_role("restaurant-owner", "admin"))
+    current_user=Depends(require_role("admin", "restaurant-owner"))
 ):
     if order_id is not None:
         order = order_repository.get_order(order_id)
+
         if order is None:
             raise HTTPException(status_code=404, detail="Order not found")
 
-        if (
-            current_user["role"] == "restaurant-owner"
-            and order["restaurant_id"] != current_user["restaurant_id"]
-        ):
-            raise HTTPException(status_code=403, detail="You cannot access another restaurant's delivery")
+        check_order_access(order, current_user)
 
         return [order]
 
@@ -504,28 +513,48 @@ def list_delivery_orders(
 
 
 @app.post("/orders/{order_id}/delivery", response_model=Delivery, status_code=201, tags=["Delivery"])
-def create_delivery_route(order_id: int, customer=Depends(require_role("restaurant-owner", "admin"))):
-    return _run_delivery_operation(delivery_services.create_delivery, order_id, customer)
+def create_delivery_route(
+    order_id: int,
+    order=Depends(require_order_access),
+    current_user=Depends(require_order_management)
+):
+    return _run_delivery_operation(delivery_services.create_delivery, order_id, order)
 
 
 @app.get("/orders/{order_id}/delivery", response_model=Delivery, tags=["Delivery"])
-def retrieve_delivery_route(order_id: int, customer=Depends(require_role("customer", "restaurant-owner", "admin"))):
-    return _run_delivery_operation(delivery_services.retrieve_delivery, order_id, customer)
+def retrieve_delivery_route(
+    order_id: int,
+    order=Depends(require_order_access)
+):
+    return _run_delivery_operation(delivery_services.retrieve_delivery, order_id, order)
 
 
 @app.patch("/orders/{order_id}/delivery/driver", response_model=Delivery, tags=["Delivery"])
-def assign_driver_route(order_id: int, assignment: DriverAssignment, customer=Depends(require_role("restaurant-owner", "admin"))):
-    return _run_delivery_operation(delivery_services.assign_driver, order_id, customer, assignment.driver_id)
+def assign_driver_route(
+    order_id: int,
+    assignment: DriverAssignment,
+    order=Depends(require_order_access),
+    current_user=Depends(require_order_management)
+):
+    return _run_delivery_operation(delivery_services.assign_driver, order_id, order, assignment.driver_id)
 
 
 @app.patch("/orders/{order_id}/delivery/status", response_model=Delivery, tags=["Delivery"])
-def update_delivery_progress_route(order_id: int, progress: DeliveryProgress, customer=Depends(require_role("restaurant-owner", "admin"))):
-    return _run_delivery_operation(delivery_services.update_delivery_progress, order_id, customer, progress.status)
-
+def update_delivery_progress_route(
+    order_id: int,
+    progress: DeliveryProgress,
+    order=Depends(require_order_access),
+    current_user=Depends(require_order_management)
+):
+    return _run_delivery_operation(delivery_services.update_delivery_progress, order_id, order, progress.status)
 
 @app.post("/orders/{order_id}/delivery/complete", response_model=Delivery, tags=["Delivery"])
-def complete_delivery_route(order_id: int, customer=Depends(require_role("restaurant-owner", "admin"))):
-    return _run_delivery_operation(delivery_services.complete_delivery, order_id, customer)
+def complete_delivery_route(
+    order_id: int,
+    order=Depends(require_order_access),
+    current_user=Depends(require_order_management)
+):
+    return _run_delivery_operation(delivery_services.complete_delivery, order_id, order)
 
 @app.get(
     "/reports/revenue-by-restaurant",
@@ -534,8 +563,8 @@ def complete_delivery_route(order_id: int, customer=Depends(require_role("restau
     description="Returns revenue from delivered orders.",
     tags=["Reporting"]
 )
-async def revenue_by_restaurant_route():
-    return {"revenue_by_restaurant": get_revenue_by_restaurant()}
+async def revenue_by_restaurant_route(current_user=Depends(require_role("admin", "restaurant-owner"))):
+    return {"revenue_by_restaurant": get_revenue_by_restaurant(current_user)}
 
 @app.get(
     "/reports/most-ordered-items",
@@ -544,8 +573,8 @@ async def revenue_by_restaurant_route():
     description="Returns menu items ranked by ordered quantity.",
     tags=["Reporting"]
 )
-async def most_ordered_items_route():
-    return {"most_ordered_items": get_most_ordered_items()}
+async def most_ordered_items_route(current_user=Depends(require_role("admin", "restaurant-owner"))):
+    return {"most_ordered_items": get_most_ordered_items(current_user)}
 
 @app.get(
     "/reports/orders-by-status",
@@ -554,8 +583,8 @@ async def most_ordered_items_route():
     description="Returns the number of orders in each status.",
     tags=["Reporting"]
 )
-async def orders_by_status_route():
-    return {"order_counts": get_order_counts_by_status()}
+async def orders_by_status_route(current_user=Depends(require_role("admin", "restaurant-owner"))):
+    return {"order_counts": get_order_counts_by_status(current_user)}
 
 
 

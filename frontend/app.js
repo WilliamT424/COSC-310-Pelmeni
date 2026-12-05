@@ -647,7 +647,7 @@ function showUser(user) {
     deactivateButton.addEventListener("click", async () => {
       if (!confirm("Deactivate your account?")) return;
       deactivateButton.disabled = true;
-     const token = PelmeniAuth.getToken();
+      const token = PelmeniAuth.getToken();
       try {
         await api(`/users/${id}/deactivate`, { method: "POST" });
         if (token === PelmeniAuth.getToken()) PelmeniAuth.logout();

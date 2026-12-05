@@ -1,9 +1,20 @@
 import pytest
 from fastapi.testclient import TestClient
+from copy import deepcopy
 
 import app.services.restaurant_services as restaurant_services
 from app.repositories import menu_repositories
 from app.main import app
+
+from auth_support import (
+    CASEY_EMAIL,
+    MORGAN_EMAIL,
+    ADMIN_EMAIL,
+    OTHER_CUSTOMER_EMAIL,
+    bearer,
+    sample_users,
+    token_for
+)
 
 SAMPLE_RESTAURANTS = [
     {"id": 101, "name": "Test Bistro", "rating": 4, "cuisine": "Test", "deliveryTime": 25},
@@ -11,7 +22,7 @@ SAMPLE_RESTAURANTS = [
 ]
 
 SAMPLE_MENUS = [
-    {"id": 1, "restaurant_id": 101, "name": "Test Bistro Menu", "items": 
+    {"id": 1, "restaurant_id": 101, "name": "Test Bistro Menu", "items":
      [
         {"id": 1, "name": "Test Burger", "description": "A sample burger", "price": 9.99, "available": True},
         {"id": 2, "name": "Test Fries", "description": "A sample side", "price": 3.99, "available": False}
@@ -24,9 +35,10 @@ SAMPLE_MENUS = [
 def sample_restaurants():
     return [dict(restaurant) for restaurant in SAMPLE_RESTAURANTS]
 
+
 @pytest.fixture
 def sample_menus():
-    return [dict(menu) for menu in SAMPLE_MENUS]
+    return deepcopy(SAMPLE_MENUS)
 
 
 @pytest.fixture
@@ -36,7 +48,6 @@ def client(monkeypatch, sample_restaurants, sample_menus):
     monkeypatch.setattr(menu_repositories, "read_menus_file", lambda: sample_menus)
     with TestClient(app) as test_client:
         yield test_client
-
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -51,7 +62,6 @@ def real_data_files_untouched():
     yield
     assert digest() == before, "A test modified a file in data/; tests must use temp copies"
 
-from auth_support import CASEY_EMAIL, MORGAN_EMAIL, bearer, sample_users, token_for
 
 @pytest.fixture
 def isolated_users(tmp_path, monkeypatch):
@@ -62,6 +72,7 @@ def isolated_users(tmp_path, monkeypatch):
     from app.repositories import user_repositories
     monkeypatch.setattr(user_repositories, "USERS_FILE", users_file)
     yield users_file
+
 
 @pytest.fixture
 def auth_client(tmp_path, monkeypatch, sample_restaurants, sample_menus, isolated_users):
@@ -77,10 +88,22 @@ def auth_client(tmp_path, monkeypatch, sample_restaurants, sample_menus, isolate
     with TestClient(fastapi_app) as test_client:
         yield test_client
 
+
 @pytest.fixture
 def customer_headers(auth_client):
     return bearer(token_for(auth_client, CASEY_EMAIL))
 
+
 @pytest.fixture
 def manager_headers(auth_client):
     return bearer(token_for(auth_client, MORGAN_EMAIL))
+
+
+@pytest.fixture
+def admin_headers(auth_client):
+    return bearer(token_for(auth_client, ADMIN_EMAIL))
+
+
+@pytest.fixture
+def other_customer_headers(auth_client):
+    return bearer(token_for(auth_client, OTHER_CUSTOMER_EMAIL))

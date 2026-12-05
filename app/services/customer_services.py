@@ -10,11 +10,9 @@ def create_customer(user_id: int, data: UserCreate, status: bool = True) -> Cust
     )
 
 
-
 def load_customer(record: dict) -> Customer:
     return Customer.model_validate(record)
 
 
 def update_delivery_address(record: dict, changes: dict) -> None:
     record["deliveryAddress"] = {**record["deliveryAddress"], **changes}
-

@@ -35,3 +35,11 @@ def get_orders_by_customer(customer_id, file_path=ORDERS_FILE):
         order for order in orders
         if order["customerId"] == customer_id
     ]
+
+def get_orders_by_restaurant(restaurant_id: int):
+    orders = read_orders_file()
+
+    return [
+        order for order in orders
+        if order["restaurant_id"] == restaurant_id
+    ]

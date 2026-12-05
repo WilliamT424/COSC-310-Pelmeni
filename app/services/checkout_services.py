@@ -94,21 +94,22 @@ def _checkout(customer_id: int, restaurant_id: int) -> dict:
     items = _reprice_items(cart)
     totals = calculate_cart_totals({"items": items})  # same calculation the cart uses, on current prices
 
-    orders = read_orders_file()
-    order = Order(
-        orderId=max((o["orderId"] for o in orders), default=0) + 1,
-        customerId=customer.userId,
-        restaurant_id=restaurant["id"],
-        restaurant_name=restaurant["name"],
-        deliveryAddress=customer.deliveryAddress,
-        items=items,
-        subtotal=totals["subtotal"],
-        total=totals["total"],
-        status=ORDER_STATUS_PENDING,
-        created_at=datetime.now(timezone.utc).isoformat(),
-    ).model_dump()
-    orders.append(order)
-    write_orders_file(orders)
+    with order_file_lock:
+        orders = read_orders_file()
+        order = Order(
+            orderId=max((o["orderId"] for o in orders), default=0) + 1,
+            customerId=customer.userId,
+            restaurant_id=restaurant["id"],
+            restaurant_name=restaurant["name"],
+            deliveryAddress=customer.deliveryAddress,
+            items=items,
+            subtotal=totals["subtotal"],
+            total=totals["total"],
+            status=ORDER_STATUS_PENDING,
+            created_at=datetime.now(timezone.utc).isoformat(),
+        ).model_dump()
+        orders.append(order)
+        write_orders_file(orders)
 
     # Only after the order is safely persisted. The order is already saved, so a failure here must not
     # report checkout as failed (the customer would retry and be charged twice); log it and return the order.

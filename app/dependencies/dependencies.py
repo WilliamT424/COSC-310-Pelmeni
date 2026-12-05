@@ -4,6 +4,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.services.auth_services import decode_access_token
 from app.services.user_services import get_user
+from app.services.order_services import retrieve_order
 
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -69,3 +70,110 @@ def require_role(*allowed_roles: str):
         return current_user
 
     return dependency
+
+def require_restaurant_ownership(
+    restaurant_id: int,
+    current_user: dict = Depends(
+        require_role("admin", "restaurant-owner")
+    ),
+) -> dict:
+
+    if current_user["role"] == "admin":
+        return current_user
+
+    if current_user["restaurant_id"] != restaurant_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Restaurant access is not permitted",
+        )
+
+    return current_user
+
+def check_order_access(order: dict, current_user: dict) -> None:
+    role = current_user["role"]
+
+    if role == "admin":
+        return
+
+    if role == "customer":
+        if order["customerId"] == current_user["userId"]:
+            return
+
+    if role == "restaurant-owner":
+        if order["restaurant_id"] == current_user["restaurant_id"]:
+            return
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Order access is not permitted",
+    )
+
+def require_order_access(
+    order_id: int,
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+
+    order = retrieve_order(order_id)
+
+    if order is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Order not found",
+        )
+
+    check_order_access(order, current_user)
+
+    return order
+
+def require_order_management(
+    order_id: int,
+    current_user: dict = Depends(
+        require_role("admin", "restaurant-owner")
+    ),
+) -> dict:
+
+    order = retrieve_order(order_id)
+
+    if order is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Order not found",
+        )
+
+    check_order_access(order, current_user)
+
+    return current_user
+
+def require_order_status_access(
+    new_status: str,
+    order: dict = Depends(require_order_access),
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+
+    if current_user["role"] == "customer":
+        if new_status != "cancelled":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Customers can only request order cancellation",
+            )
+
+    return current_user
+
+def require_customer_history_access(
+    customer_id: int,
+    current_user: dict = Depends(
+        require_role("customer", "admin")
+    ),
+) -> dict:
+
+    if current_user["role"] == "admin":
+        return current_user
+
+    if current_user["userId"] != customer_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Customer order history access is not permitted",
+        )
+
+    return current_user
+

@@ -43,8 +43,8 @@ jobs:
           flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
           flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
 
+          
       - name: Test with pytest
         env:
-          JWT_SECRET_KEY: "pelmeni-ci-test-secret-key-do-not-use-in-production"
-        run: |
-          python -m pytest
+            JWT_SECRET_KEY: "pelmeni-ci-testing-secret-not-for-production-2026"
+        run: python -m pytest

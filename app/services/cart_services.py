@@ -7,7 +7,6 @@ from app.services.restaurant_services import get_restaurant
 class RestaurantNotFound(Exception):
     pass
 
-
 def _is_active_customer(customer_id: int) -> bool:
     user = get_user(customer_id)
     return user is not None and user.role == "customer" and bool(user.status)
