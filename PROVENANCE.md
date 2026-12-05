@@ -8,7 +8,7 @@ Validation: Ran the tests locally with pytest and confirmed they passed, then ch
 PR or commit: PR #71 (commits 92d92d8, 94656eb)
 
 Student: William Tang
-Artifact: app/services/checkout_services.py, app/services/order_services.py, app/repositories/order_repositories.py, app/schemas/order.py, app/main.py (checkout and order endpoints)
+Artifact: app/services/checkout_services.py, app/services/order_services.py, app/repositories/order_repository.py, app/schemas/order.py, app/main.py (checkout and order endpoints)
 Provenance label: AI-ASSISTED
 AI tool: Claude
 Purpose: Get help designing and implementing checkout and initial order creation, including the order schemas, the checkout service logic, and the order endpoints.
@@ -52,7 +52,6 @@ Purpose: Move menu-item persistence into the menu repository and prevent concurr
 Influence: Used Codex to implement repository-owned menu lookup, item ID allocation, and writes. Codex also updated the affected test fixtures and added a concurrent-write regression test.
 Validation: The blocking flake8 check passed. Local pytest on Python 3.12 reported 158 passed and 4 pre-existing expected failures. The new test verified that concurrent additions received unique IDs and preserved existing items and unrelated menus. Verified that the branch had no frontend changes.
 PR or commit: e5c41ea
-9:46 PM
 
 
 Frontend implementation
@@ -112,3 +111,21 @@ Purpose: Check the project against the workflow sequencing, historical data inte
 Influence: Used Claude to reproduce the bugs and generate the fixes: rejecting null updates, validating customer data before saving, requiring an existing restaurant for carts, returning 409 for duplicate emails, and restricting order status updates to the order's owner. Claude also generated the regression tests, updated the duplicate registration test, and added the README limitation note and historical order data table.
 Validation: Claude ran pytest locally: 336 passed and 4 expected failures. flake8 was not run locally, and the frontend was not tested in a browser.
 PR or commit: commit fd62d5d on bug/workflow-reliability
+
+Student: William Tang
+Artifact: app/, frontend/, tests/, README.md, requirements.txt, pytest.ini, data/carts.json, .github/workflows/python-app.yml, .gitignore, .vscode/settings.json, PROVENANCE.md
+Provenance label: AI-GENERATED
+AI tool: Claude (Claude Code)
+Purpose: Review the system against the final milestone's improvement criteria and refactor the weaknesses found.
+Influence: Used Claude to move routes into routers, share JSON storage and locking across repositories, centralize error handling and validation, enforce the quantity limit and email checks, merge the two frontend sign-in flows, remove obsolete code, update tests, add regression tests, and document remaining limitations.
+Validation: Claude ran pytest locally on Python 3.12 (350 passed, 4 expected failures) and flake8 on app and tests, and drove the main frontend flows in headless Chrome against temporary data.
+PR or commit: Not yet committed
+
+Student: William Tang
+Artifact: app/, frontend/, tests/, README.md, .gitignore, PROVENANCE.md (merge of main into fix/architectural-refactoring)
+Provenance label: AI-ASSISTED
+AI tool: Claude (Claude Code)
+Purpose: Resolve the merge conflicts between the architecture refactor and the user-role features added on main.
+Influence: Used Claude to keep the refactored structure (routers, shared JSON storage, service exceptions) and port users, roles, authorization rules, the delivery queue, per-restaurant reports and the role-based frontend onto it. Claude also adapted the tests, removed the duplicated tests/test_customer_accounts.py and a duplicated test in tests/test_delivery.py, kept tests/test_persistence.py and tests/test_repository.py, and updated the README.
+Validation: Claude ran pytest locally on Python 3.12 (macOS): 436 passed. flake8 on app and tests (max line length 127) was clean. Claude drove 32 UI checks in headless Chrome against temporary data, covering visitor, customer, restaurant-owner and admin workflows, and all passed. Not tested on Windows.
+PR or commit: PR #112

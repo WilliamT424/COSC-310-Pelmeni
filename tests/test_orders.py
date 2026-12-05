@@ -5,31 +5,16 @@ customer-role user's ID and snapshot item details and delivery address at
 checkout, so later catalog or profile changes cannot rewrite that history.
 """
 
-import pytest
-from fastapi.testclient import TestClient
+import json
 
-import app.main as api_module
-from app.repositories import menu_repositories
-import app.services.restaurant_services as restaurant_services
-from app.main import app
-from app.schemas.user import Address, Customer
-import app.services.order_services as order_services
+import pytest
+
 from app.dependencies.dependencies import get_current_user
+from app.main import app
+from app.repositories import order_repository
+from app.schemas.user import Address, Customer
 
 CUSTOMER_ID = 600
-
-
-@pytest.fixture
-def sample_menu_catalog(sample_menus):
-    # Copy nested item data so changing the catalog in a test cannot touch shared
-    # fixtures or the committed data/menus.json file.
-    return [
-        {
-            **menu,
-            "items": [dict(item, available=True) for item in menu["items"]],
-        }
-        for menu in sample_menus
-    ]
 
 
 @pytest.fixture
@@ -46,16 +31,6 @@ def sample_user():
             country="Canada",
         ),
         status=True,
-    )
-
-
-@pytest.fixture
-def second_sample_user(sample_user):
-    return sample_user.model_copy(
-        update={
-            "userId": sample_user.userId + 1,
-            "email": "second-order-test@example.com",
-        }
     )
 
 
@@ -84,59 +59,13 @@ def sample_orders():
 
 
 @pytest.fixture
-def client(
-    monkeypatch,
-    sample_restaurants,
-    sample_menu_catalog,
-    sample_user,
-    second_sample_user,
-    sample_orders,
-):
-    monkeypatch.setattr(
-        restaurant_services, "read_json_file", lambda: sample_restaurants
-    )
-
-    monkeypatch.setattr(
-        menu_repositories, "read_menus_file", lambda: sample_menu_catalog
-    )
-
-    monkeypatch.setattr(
-        api_module,
-        "get_user",
-        lambda user_id: {
-            user.userId: user
-            for user in (sample_user, second_sample_user)
-        }.get(user_id),
-    )
-
-    monkeypatch.setattr(
-        order_services, "read_orders_file", lambda: sample_orders
-    )
-
-    monkeypatch.setattr(
-        order_services,
-        "write_orders_file",
-        lambda orders: sample_orders.__setitem__(slice(None), orders),
-    )
-
-    monkeypatch.setattr(
-        order_services,
-        "get_order",
-        lambda order_id: next(
-            (order for order in sample_orders if order["orderId"] == order_id),
-            None,
-        ),
-    )
-
+def client(client, monkeypatch, data_files, sample_orders):
+    """Signed in as the customer who placed the sample order."""
+    data_files["orders"].write_text(json.dumps(sample_orders))
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {
-        "userId": sample_user.userId,
-        "customerId": sample_user.userId,
-        "role": "customer",
-        "status": True,
+        "userId": CUSTOMER_ID, "customerId": CUSTOMER_ID, "role": "customer", "status": True,
     })
-
-    with TestClient(app) as test_client:
-        yield test_client
+    return client
 
 
 @pytest.fixture
@@ -243,8 +172,9 @@ def test_cancelled_order_remains_retrievable(client):
     assert response.json()["customerId"] == CUSTOMER_ID
 
 
-def test_delivered_order_remains_retrievable(client, sample_orders):
+def test_delivered_order_remains_retrievable(client, data_files, sample_orders):
     sample_orders[0]["status"] = "delivered"
+    data_files["orders"].write_text(json.dumps(sample_orders))
 
     response = client.get("/orders/1")
 
@@ -274,3 +204,18 @@ def test_restaurant_owner_cannot_update_another_restaurant_order(
 
     assert response.status_code == 403
     assert response.json()["detail"] == "Order access is not permitted"
+
+
+def test_order_status_persistence_failure_preserves_original_file(admin_client, data_files, monkeypatch):
+    original = data_files["orders"].read_text()
+
+    def fail_order_save(orders):
+        raise OSError("simulated persistence failure")
+
+    monkeypatch.setattr(order_repository, "write_orders_file", fail_order_save)
+
+    response = admin_client.patch("/orders/1/status?new_status=confirmed")
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Unable to save the order update."
+    assert data_files["orders"].read_text() == original

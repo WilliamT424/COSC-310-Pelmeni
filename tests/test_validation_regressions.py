@@ -3,10 +3,8 @@ import json
 
 import pytest
 
-import app.repositories.cart_repository as cart_repository
 import app.repositories.menu_repositories as menu_repositories
-import app.repositories.order_repository as order_repository
-import app.services.checkout_services as checkout_services
+import app.services.cart_services as cart_services
 from auth_support import CASEY_EMAIL, CASEY_ID, OTHER_CUSTOMER_EMAIL
 
 ACCOUNT = f"/users/{CASEY_ID}"
@@ -28,17 +26,6 @@ ORDER = {
     "items": [], "subtotal": 10.0, "total": 10.0, "status": "pending",
     "created_at": "2026-11-26T00:00:00+00:00",
 }
-
-
-@pytest.fixture
-def data_files(tmp_path, monkeypatch):
-    carts, orders = tmp_path / "carts.json", tmp_path / "orders.json"
-    carts.write_text("[]")
-    orders.write_text("[]")
-    monkeypatch.setattr(cart_repository, "CARTS_FILE", carts)
-    for name in ("read_orders_file", "write_orders_file", "get_order", "get_orders_by_customer"):
-        monkeypatch.setattr(getattr(order_repository, name), "__defaults__", (orders,))
-    return carts, orders
 
 
 @pytest.mark.parametrize("field", ["name", "email", "street", "city", "province", "postal_code", "country"])
@@ -69,13 +56,12 @@ def test_cart_requires_an_existing_restaurant(auth_client, customer_headers, dat
     response = getattr(auth_client, method)(CART + query, headers=customer_headers)
 
     assert response.status_code == status
-    assert json.loads(data_files[0].read_text()) == []
+    assert json.loads(data_files["carts"].read_text()) == []
 
 
 def test_duplicate_email_registration_returns_409(auth_client, isolated_users):
     before = isolated_users.read_text()
 
-    response = auth_client.post("/users", json={**REGISTRATION, "email": CASEY_EMAIL})
     response = auth_client.post("/users", json={**REGISTRATION, "email": CASEY_EMAIL})
 
     assert response.status_code == 409
@@ -98,7 +84,7 @@ def test_resubmitting_own_email_is_allowed(auth_client, customer_headers):
 
 
 def test_other_customer_cannot_change_order_status(auth_client, other_customer_headers, data_files):
-    orders = data_files[1]
+    orders = data_files["orders"]
     orders.write_text(json.dumps([ORDER]))
 
     response = auth_client.patch("/orders/1/status?new_status=cancelled", headers=other_customer_headers)
@@ -115,9 +101,9 @@ def test_retry_after_failed_cart_clear_creates_second_order(auth_client, custome
     def fail_clear(customer_id, restaurant_id):
         raise OSError("simulated persistence failure")
 
-    monkeypatch.setattr(checkout_services, "clear_cart", fail_clear)
+    monkeypatch.setattr(cart_services, "clear_cart", fail_clear)
     checkout = f"{CUSTOMER_PATH}/checkout?restaurant_id=101"
 
     assert auth_client.post(checkout, headers=customer_headers).status_code == 201
     assert auth_client.post(checkout, headers=customer_headers).status_code == 201
-    assert len(json.loads(data_files[1].read_text())) == 2
+    assert len(json.loads(data_files["orders"].read_text())) == 2

@@ -216,3 +216,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Security: ignore local secrets
+.env.*
+!.env.example
+passwords.md
+
+# macOS
+.DS_Store

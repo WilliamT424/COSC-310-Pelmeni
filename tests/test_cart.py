@@ -5,19 +5,15 @@ the backend catalog, and every cart response contains ``items``, ``subtotal``
 and ``total``. Sample menu fixtures keep the tests independent of the catalog.
 """
 
+import json
 from decimal import Decimal
 from types import SimpleNamespace
 
-import json
 import pytest
-from fastapi.testclient import TestClient
 
-from main import app
-from app.repositories import menu_repositories
-import app.services.restaurant_services as restaurant_services
 import app.services.cart_services as cart_services
 from app.dependencies.dependencies import require_customer_ownership
-
+from app.main import app
 
 
 @pytest.fixture
@@ -46,56 +42,20 @@ def sample_menu_items(sample_menu_catalog):
 
 
 @pytest.fixture
-def client(monkeypatch, tmp_path, sample_restaurants, sample_menu_catalog):
-    """Use isolated sample data for cart API requests."""
-    cart_file = tmp_path / "carts.json"
-    cart_file.write_text("[]")
-
-    def fake_customer_ownership(customer_id: int):
-        return {"userId": customer_id, "customerId": customer_id, "role": "customer"}
-
+def client(client, monkeypatch, data_files, sample_menu_catalog):
+    """Skip authentication and treat every customer id used here as an active customer."""
+    data_files["menus"].write_text(json.dumps(sample_menu_catalog))
     monkeypatch.setitem(
         app.dependency_overrides,
         require_customer_ownership,
-        fake_customer_ownership,
-    )
-
-    monkeypatch.setattr(
-        restaurant_services, "read_json_file", lambda: sample_restaurants
-    )
-    monkeypatch.setattr(
-        menu_repositories, "read_menus_file", lambda: sample_menu_catalog
+        lambda customer_id: {"userId": customer_id, "customerId": customer_id, "role": "customer"},
     )
     monkeypatch.setattr(
         cart_services,
-        "get_user",
-        lambda user_id: SimpleNamespace(
-            userId=user_id, role="customer", status=True
-        ),
+        "find_active_customer",
+        lambda user_id: SimpleNamespace(userId=user_id, role="customer", status=True),
     )
-    monkeypatch.setattr(
-        cart_services,
-        "read_carts_file",
-        lambda: json.loads(cart_file.read_text()),
-    )
-
-    monkeypatch.setattr(
-        cart_services,
-        "write_carts_file",
-        lambda data: cart_file.write_text(json.dumps(data, indent=2)),
-    )
-
-    monkeypatch.setattr(
-        cart_services,
-        "generate_cart_id",
-        lambda: max(
-            (cart["id"] for cart in json.loads(cart_file.read_text())),
-            default=0,
-        ) + 1,
-    )
-
-    with TestClient(app) as test_client:
-        yield test_client
+    return client
 
 
 def cart_url(customer_id):
@@ -141,9 +101,9 @@ def test_create_or_retrieve_cart_returns_same_active_cart(client):
 def test_add_menu_item_to_cart(client, sample_menu_items):
     customer_id = 502
     client.post(
-    cart_url(customer_id),
-    params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
-)
+        cart_url(customer_id),
+        params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
+    )
 
     menu_item = sample_menu_items[0]
     response = add_item(
@@ -160,8 +120,8 @@ def test_add_menu_item_to_cart(client, sample_menu_items):
 def test_add_same_menu_item_increases_its_quantity(client, sample_menu_items):
     customer_id = 503
     client.post(
-    cart_url(customer_id),
-    params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
+        cart_url(customer_id),
+        params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
     )
     menu_item = sample_menu_items[0]
     add_item(client, customer_id, menu_item=menu_item, quantity=1)
@@ -177,23 +137,20 @@ def test_add_same_menu_item_increases_its_quantity(client, sample_menu_items):
 def test_update_item_quantity(client, sample_menu_items):
     customer_id = 504
     client.post(
-    cart_url(customer_id),
-    params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
+        cart_url(customer_id),
+        params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
     )
     menu_item = sample_menu_items[0]
     add_item(client, customer_id, menu_item=menu_item, quantity=1)
 
     response = client.patch(
-    item_url(customer_id, menu_item["id"]),
-    params={
-        "restaurant_id": menu_item["restaurant_id"],
-        "menu_id": menu_item["menu_id"],
-    },
-    json={"quantity": 4},
+        item_url(customer_id, menu_item["id"]),
+        params={
+            "restaurant_id": menu_item["restaurant_id"],
+            "menu_id": menu_item["menu_id"],
+        },
+        json={"quantity": 4},
     )
-
-    print(response.status_code)
-    print(response.json())
 
     assert response.status_code == 200
     item = next(
@@ -207,8 +164,8 @@ def test_update_item_quantity(client, sample_menu_items):
 def test_update_rejects_non_positive_quantity(client, sample_menu_items, quantity):
     customer_id = 520 if quantity == 0 else 521
     client.post(
-    cart_url(customer_id),
-    params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
+        cart_url(customer_id),
+        params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
     )
     menu_item = sample_menu_items[0]
     add_item(client, customer_id, menu_item=menu_item, quantity=1)
@@ -223,25 +180,25 @@ def test_update_rejects_non_positive_quantity(client, sample_menu_items, quantit
 def test_remove_menu_item(client, sample_menu_items):
     customer_id = 507
     client.post(
-    cart_url(customer_id),
-    params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
+        cart_url(customer_id),
+        params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
     )
     first_item, second_item = sample_menu_items
     add_item(client, customer_id, menu_item=first_item, quantity=1)
     add_item(client, customer_id, menu_item=second_item, quantity=2)
 
     response = client.delete(
-    item_url(customer_id, first_item["id"]),
-    params={
-        "restaurant_id": first_item["restaurant_id"],
-        "menu_id": first_item["menu_id"],
-    },
+        item_url(customer_id, first_item["id"]),
+        params={
+            "restaurant_id": first_item["restaurant_id"],
+            "menu_id": first_item["menu_id"],
+        },
     )
 
     assert response.status_code in (200, 204)
     cart = client.get(
-    cart_url(customer_id),
-    params={"restaurant_id": first_item["restaurant_id"]},
+        cart_url(customer_id),
+        params={"restaurant_id": first_item["restaurant_id"]},
     ).json()
     assert [item["menu_item_id"] for item in cart["items"]] == [second_item["id"]]
 
@@ -249,22 +206,22 @@ def test_remove_menu_item(client, sample_menu_items):
 def test_clear_cart_preserves_cart_and_removes_all_items(client, sample_menu_items):
     customer_id = 508
     client.post(
-    cart_url(customer_id),
-    params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
+        cart_url(customer_id),
+        params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
     )
     first_item, second_item = sample_menu_items
     add_item(client, customer_id, menu_item=first_item, quantity=2)
     add_item(client, customer_id, menu_item=second_item, quantity=1)
 
     response = client.delete(
-    cart_url(customer_id),
-    params={"restaurant_id": first_item["restaurant_id"]},
+        cart_url(customer_id),
+        params={"restaurant_id": first_item["restaurant_id"]},
     )
 
     assert response.status_code in (200, 204)
     cart = client.get(
-    cart_url(customer_id),
-    params={"restaurant_id": first_item["restaurant_id"]},
+        cart_url(customer_id),
+        params={"restaurant_id": first_item["restaurant_id"]},
     ).json()
     assert cart["items"] == []
     assert Decimal(str(cart["subtotal"])) == Decimal("0.00")
@@ -276,16 +233,16 @@ def test_retrieve_cart_contents_and_backend_calculated_totals(
 ):
     customer_id = 509
     client.post(
-    cart_url(customer_id),
-    params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
+        cart_url(customer_id),
+        params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
     )
     first_item, second_item = sample_menu_items
     add_item(client, customer_id, menu_item=first_item, quantity=2)
     add_item(client, customer_id, menu_item=second_item, quantity=3)
 
     response = client.get(
-    cart_url(customer_id),
-    params={"restaurant_id": first_item["restaurant_id"]},
+        cart_url(customer_id),
+        params={"restaurant_id": first_item["restaurant_id"]},
     )
 
     assert response.status_code == 200
@@ -308,8 +265,8 @@ def test_add_item_does_not_accept_client_supplied_price(
 ):
     customer_id = 510
     client.post(
-    cart_url(customer_id),
-    params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
+        cart_url(customer_id),
+        params={"restaurant_id": sample_menu_items[0]["restaurant_id"]},
     )
     menu_item = sample_menu_items[0]
 
@@ -326,7 +283,6 @@ def test_add_item_does_not_accept_client_supplied_price(
 
     assert response.status_code in (200, 201)
     cart = response.json()
-    print(cart)
     item = next(
         item for item in cart["items"]
         if item["menu_item_id"] == menu_item["id"]

@@ -1,16 +1,21 @@
-from app.repositories.user_repositories import (
-    read_all_users_json_file,
-    read_user_json_file,
-    write_user_json_file,
-)
-from app.schemas.user import Address, User, UserCreate
+from app.errors import ConflictError, InvalidRequestError, NotFoundError
+from app.repositories import user_repositories
+from app.schemas.user import Address, Customer, User, UserCreate
 from app.services.admin_services import load_admin
 from app.services.customer_services import create_customer, load_customer, update_delivery_address
 from app.services.passwords import hash_password
 from app.services.restaurant_owner_services import load_restaurant_owner
 
 
-class DuplicateEmail(Exception):
+class UserNotFound(NotFoundError):
+    pass
+
+
+class DuplicateEmail(ConflictError):
+    """Another user already uses this email address."""
+
+
+class AddressNotSupported(InvalidRequestError):
     pass
 
 
@@ -25,75 +30,56 @@ def _load_user(record: dict) -> User:
     return _USER_LOADERS[record.get("role", "customer")](record)
 
 
-def register_new_user(user_data: UserCreate):
-    users = read_all_users_json_file()
-    if any(user["email"] == user_data.email for user in users):
-        return "Please update your existing account instead of creating a new one."
-
-    user_id = max((user["userId"] for user in users), default=0) + 1
-    user = create_customer(user_id, user_data)
-    record = user.model_dump()
+def register_new_user(user_data: UserCreate) -> User:
+    """Register a customer. Public registration never assigns any other role."""
+    # The repository assigns the real id when the record is added
+    record = create_customer(0, user_data).model_dump()
     record["hashed_password"] = hash_password(user_data.password)
-    write_user_json_file(user.userId, record)
-    return user
+    try:
+        return _load_user(user_repositories.add_user(record))
+    except user_repositories.EmailTaken as error:
+        raise DuplicateEmail("Please update your existing account instead of creating a new one.") from error
 
 
 def get_user(user_id: int) -> User | None:
-    users = read_user_json_file(user_id)
-    return _load_user(users[0]) if users else None
+    record = user_repositories.get_user(user_id)
+    return _load_user(record) if record is not None else None
 
 
-def update_user(user_id: int, updates: dict) -> User | None:
-    users = read_user_json_file(user_id)
-    if not users:
+def find_active_customer(customer_id: int) -> Customer | None:
+    """The user, if they exist, have the customer role and are active."""
+    user = get_user(customer_id)
+    if user is None or user.role != "customer" or not user.status:
         return None
-
-    if "email" in updates:
-        all_users = read_all_users_json_file()
-        if any(
-            user["email"] == updates["email"] and user["userId"] != user_id
-            for user in all_users
-        ):
-            raise DuplicateEmail("An account with this email already exists")
-
-    user = dict(users[0])
-
-    if "email" in updates:
-        if any(
-            existing["email"] == updates["email"]
-            and existing["userId"] != user_id
-            for existing in read_all_users_json_file()
-        ):
-            raise DuplicateEmail("An account with this email already exists")
-
-    address_changes = {
-        key: value
-        for key, value in updates.items()
-        if key in Address.model_fields
-    }
-
-    if address_changes:
-        if user.get("role", "customer") != "customer":
-            raise ValueError("Only customers have a delivery address")
-        update_delivery_address(user, address_changes)
-
-    user.update({
-        key: updates[key]
-        for key in ("name", "email")
-        if key in updates
-    })
-
-    updated = _load_user(user)
-    write_user_json_file(user_id, user)
-    return updated
+    return user
 
 
-def deactivate_user(user_id: int) -> User | None:
-    users = read_user_json_file(user_id)
-    if not users:
-        return None
+def _modify(user_id: int, change) -> User:
+    def change_and_validate(record: dict):
+        change(record)
+        _load_user(record)  # validate before persisting
 
-    user = users[0]
-    user["status"] = False
-    write_user_json_file(user_id, user)
-    return _load_user(user)
+    try:
+        record = user_repositories.modify_user(user_id, change_and_validate)
+    except user_repositories.EmailTaken as error:
+        raise DuplicateEmail("Another account already uses this email address.") from error
+    if record is None:
+        raise UserNotFound("User not found")
+    return _load_user(record)
+
+
+def update_user(user_id: int, changes: dict) -> User:
+    address_changes = {key: value for key, value in changes.items() if key in Address.model_fields}
+
+    def apply(record: dict):
+        if address_changes:
+            if record["role"] != "customer":
+                raise AddressNotSupported("Only customers have a delivery address")
+            update_delivery_address(record, address_changes)
+        record.update({key: changes[key] for key in ("name", "email") if key in changes})
+
+    return _modify(user_id, apply)
+
+
+def deactivate_user(user_id: int) -> User:
+    return _modify(user_id, lambda record: record.update(status=False))

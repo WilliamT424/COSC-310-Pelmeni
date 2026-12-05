@@ -1,6 +1,14 @@
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, PositiveInt
+
+
+class DeliveryStatus(StrEnum):
+    PENDING = "pending"
+    ASSIGNED = "assigned"
+    OUT_FOR_DELIVERY = "out_for_delivery"
+    DELIVERED = "delivered"
 
 
 class DriverAssignment(BaseModel):
@@ -14,7 +22,7 @@ class DeliveryProgress(BaseModel):
 class Delivery(BaseModel):
     order_id: int
     driver_id: int | None = None
-    status: Literal["pending", "assigned", "out_for_delivery", "delivered"]
+    status: DeliveryStatus
 
 
 class DeliveryOrderSummary(BaseModel):

@@ -1,141 +1,113 @@
-from app.repositories.cart_repository import read_carts_file, write_carts_file, generate_cart_id
-from app.services.menu_services import get_menu_item
-from app.services.user_services import get_user
-from app.services.restaurant_services import get_restaurant
+from app.errors import ConflictError, NotFoundError
+from app.repositories import cart_repository
+from app.schemas.cart import MAX_ITEM_QUANTITY
+from app.services.customer_services import CustomerNotFound
+from app.services.menu_services import MenuItemNotFound, get_menu_item
+from app.services.pricing import calculate_totals
+from app.services.restaurant_services import require_restaurant
+from app.services.user_services import find_active_customer
 
 
-class RestaurantNotFound(Exception):
+class CartNotFound(NotFoundError):
     pass
 
-def _is_active_customer(customer_id: int) -> bool:
-    user = get_user(customer_id)
-    return user is not None and user.role == "customer" and bool(user.status)
+
+class CartItemNotFound(NotFoundError):
+    pass
 
 
-def _find_cart(carts: list[dict], customer_id: int, restaurant_id: int | None) -> dict | None:
-    for cart in carts:
-        if cart["customer_id"] == customer_id and cart["restaurant_id"] == restaurant_id:
-            return cart
+class InvalidQuantity(ConflictError):
+    pass
+
+
+def check_quantity(item_id: int, quantity) -> None:
+    """The quantity rule shared by the cart and checkout. Raises InvalidQuantity."""
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
+        raise InvalidQuantity(f"Invalid quantity for menu item {item_id}")
+    if quantity > MAX_ITEM_QUANTITY:
+        raise InvalidQuantity(f"Quantity for menu item {item_id} exceeds the maximum of {MAX_ITEM_QUANTITY}")
+
+
+def _require_active_customer(customer_id: int) -> None:
+    if find_active_customer(customer_id) is None:
+        raise CustomerNotFound("Customer not found or inactive")
+
+
+def _find_line(cart: dict, menu_id: int, item_id: int) -> dict | None:
+    for line in cart["items"]:
+        if line["menu_item_id"] == item_id and line["menu_id"] == menu_id:
+            return line
     return None
 
 
-def _find_cart_item(cart: dict, menu_id: int, item_id: int) -> dict | None:
-    for cart_item in cart["items"]:
-        if cart_item["menu_item_id"] == item_id and cart_item["menu_id"] == menu_id:
-            return cart_item
-    return None
+def _require_line(cart: dict, menu_id: int, item_id: int) -> dict:
+    line = _find_line(cart, menu_id, item_id)
+    if line is None:
+        raise CartItemNotFound("Cart item not found")
+    return line
 
 
-def _new_cart(customer_id: int, restaurant_id: int | None) -> dict:
-    return {
-        "id": generate_cart_id(),
-        "customer_id": customer_id,
-        "restaurant_id": restaurant_id,
-        "items": []
-    }
+def _modify_existing_cart(customer_id: int, restaurant_id: int, change) -> dict:
+    _require_active_customer(customer_id)
+    cart = cart_repository.modify_cart(customer_id, restaurant_id, change)
+    if cart is None:
+        raise CartNotFound("Cart not found")
+    return _with_totals(cart)
 
 
-def create_cart(customer_id: int, restaurant_id: int):
-    if not _is_active_customer(customer_id):
-        return None
+def get_or_create_cart(customer_id: int, restaurant_id: int) -> dict:
+    """The customer's cart for a restaurant. An empty one is saved if there is none yet."""
+    _require_active_customer(customer_id)
+    require_restaurant(restaurant_id)
+    return _with_totals(cart_repository.get_or_create_cart(customer_id, restaurant_id))
 
-    if get_restaurant(restaurant_id) is None:
-        raise RestaurantNotFound(f"Restaurant {restaurant_id} not found")
 
-    carts = read_carts_file()
-
-    cart = _find_cart(carts, customer_id, restaurant_id)
-    if cart is not None:
-        return _with_totals(cart)
-
-    new_cart = _new_cart(customer_id, restaurant_id)
-    carts.append(new_cart)
-    write_carts_file(carts)
-    return _with_totals(new_cart)
-
-def get_customer_cart(customer_id: int, restaurant_id: int):
-    return create_cart(customer_id, restaurant_id)
-
-def add_item_to_cart(customer_id: int, restaurant_id: int, menu_id: int, item_id: int, quantity: int):
-    if quantity <= 0 or not _is_active_customer(customer_id):
-        return None
+def add_item_to_cart(customer_id: int, restaurant_id: int, menu_id: int, item_id: int, quantity: int) -> dict:
+    _require_active_customer(customer_id)
 
     item = get_menu_item(restaurant_id, menu_id, item_id)
+    if item is None:
+        raise MenuItemNotFound("Menu item not found")
+    if not item["available"]:
+        raise MenuItemNotFound(f"Menu item '{item['name']}' is not available")
 
-    if item is None or not item["available"]:
-        return None
+    def add(cart: dict):
+        line = _find_line(cart, menu_id, item_id)
+        new_quantity = quantity if line is None else line["quantity"] + quantity
+        check_quantity(item_id, new_quantity)
+        if line is None:
+            cart["items"].append({
+                "menu_item_id": item_id,
+                "menu_id": menu_id,
+                "name": item["name"],
+                "price": item["price"],
+                "quantity": new_quantity,
+            })
+        else:
+            line["quantity"] = new_quantity
 
-    carts = read_carts_file()
-    cart = _find_cart(carts, customer_id, restaurant_id)
+    return _with_totals(cart_repository.modify_cart(customer_id, restaurant_id, add, create=True))
 
-    if cart is None:
-        cart = _new_cart(customer_id, restaurant_id)
-        carts.append(cart)
 
-    cart_item = _find_cart_item(cart, menu_id, item_id)
-    if cart_item is not None:
-        cart_item["quantity"] += quantity
-        write_carts_file(carts)
-        return _with_totals(cart)
+def update_cart_item(customer_id: int, restaurant_id: int, menu_id: int, item_id: int, quantity: int) -> dict:
+    check_quantity(item_id, quantity)
 
-    cart["items"].append({
-        "menu_item_id": item_id,
-        "menu_id": menu_id,
-        "name": item["name"],
-        "price": item["price"],
-        "quantity": quantity
-    })
+    def update(cart: dict):
+        _require_line(cart, menu_id, item_id)["quantity"] = quantity
 
-    write_carts_file(carts)
+    return _modify_existing_cart(customer_id, restaurant_id, update)
 
-    return _with_totals(cart)
 
-def update_cart_item(customer_id: int, restaurant_id: int, menu_id: int, item_id: int, quantity: int):
-    if quantity <= 0 or not _is_active_customer(customer_id):
-        return None
+def remove_cart_item(customer_id: int, restaurant_id: int, menu_id: int, item_id: int) -> dict:
+    def remove(cart: dict):
+        cart["items"].remove(_require_line(cart, menu_id, item_id))
 
-    carts = read_carts_file()
-    cart = _find_cart(carts, customer_id, restaurant_id)
-    if cart is None:
-        return None
+    return _modify_existing_cart(customer_id, restaurant_id, remove)
 
-    cart_item = _find_cart_item(cart, menu_id, item_id)
-    if cart_item is None:
-        return None
 
-    cart_item["quantity"] = quantity
-    write_carts_file(carts)
-    return _with_totals(cart)
+def clear_cart(customer_id: int, restaurant_id: int) -> dict:
+    return _modify_existing_cart(customer_id, restaurant_id, lambda cart: cart.update(items=[]))
 
-def remove_cart_item(customer_id: int, restaurant_id: int, menu_id: int, item_id: int):
-    if not _is_active_customer(customer_id):
-        return None
-
-    carts = read_carts_file()
-    cart = _find_cart(carts, customer_id, restaurant_id)
-    if cart is None:
-        return None
-
-    cart_item = _find_cart_item(cart, menu_id, item_id)
-    if cart_item is None:
-        return None
-
-    cart["items"].remove(cart_item)
-    write_carts_file(carts)
-    return _with_totals(cart)
-
-def clear_cart(customer_id: int, restaurant_id: int):
-    if not _is_active_customer(customer_id):
-        return None
-
-    carts = read_carts_file()
-    cart = _find_cart(carts, customer_id, restaurant_id)
-    if cart is None:
-        return None
-
-    cart["items"] = []
-    write_carts_file(carts)
-    return _with_totals(cart)
 
 def _with_current_menu_data(restaurant_id: int, line: dict) -> dict:
     """A cart line with the menu's current name and price. A line whose item is gone is left as stored."""
@@ -147,16 +119,5 @@ def _with_current_menu_data(restaurant_id: int, line: dict) -> dict:
 
 def _with_totals(cart: dict) -> dict:
     """The cart as returned to clients: current menu prices and the backend-calculated totals."""
-    current = {**cart, "items": [_with_current_menu_data(cart["restaurant_id"], line) for line in cart["items"]]}
-    return {**current, **calculate_cart_totals(current)}
-
-def calculate_cart_totals(cart):
-    subtotal = sum(
-        item["price"] * item["quantity"]
-        for item in cart["items"]
-    )
-
-    return {
-        "subtotal": round(subtotal, 2),
-        "total": round(subtotal, 2)
-    }
+    items = [_with_current_menu_data(cart["restaurant_id"], line) for line in cart["items"]]
+    return {**cart, "items": items, **calculate_totals(items)}

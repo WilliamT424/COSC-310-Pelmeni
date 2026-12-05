@@ -1,9 +1,12 @@
-from enum import Enum
+from enum import StrEnum
+
 from pydantic import BaseModel, Field
+
 from app.schemas.cart import CartItem
 from app.schemas.user import Address
 
-class OrderStatus(str, Enum):
+
+class OrderStatus(StrEnum):
     PENDING = "pending"
     CONFIRMED = "confirmed"
     PREPARING = "preparing"
@@ -11,6 +14,7 @@ class OrderStatus(str, Enum):
     OUT_FOR_DELIVERY = "out_for_delivery"
     DELIVERED = "delivered"
     CANCELLED = "cancelled"
+
 
 class Order(BaseModel):
     """An order created from a cart at checkout.

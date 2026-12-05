@@ -1,4 +1,10 @@
+from app.errors import NotFoundError
 from app.schemas.user import Address, Customer, UserCreate
+
+
+class CustomerNotFound(NotFoundError):
+    pass
+
 
 def create_customer(user_id: int, data: UserCreate, status: bool = True) -> Customer:
     return Customer(

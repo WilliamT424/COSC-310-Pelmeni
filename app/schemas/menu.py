@@ -1,7 +1,9 @@
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
+
+from app.schemas.common import PartialUpdate
 
 
-class menuItem(BaseModel):
+class MenuItem(BaseModel):
     id: int
     name: str
     description: str
@@ -9,11 +11,11 @@ class menuItem(BaseModel):
     available: bool
 
 
-class menu(BaseModel):
+class Menu(BaseModel):
     id: int
     restaurant_id: int
     name: str
-    items: list[menuItem]
+    items: list[MenuItem]
 
 
 class MenuItemCreate(BaseModel):
@@ -23,15 +25,8 @@ class MenuItemCreate(BaseModel):
     available: bool = True
 
 
-class MenuItemUpdate(BaseModel):
+class MenuItemUpdate(PartialUpdate):
     name: str | None = Field(default=None, min_length=1)
     description: str | None = None
     price: float | None = Field(default=None, ge=0)
     available: bool | None = None
-
-    @model_validator(mode="after")
-    def provided_fields_must_not_be_null(self):
-        for field in self.model_fields_set:
-            if getattr(self, field) is None:
-                raise ValueError(f"{field} cannot be null")
-        return self

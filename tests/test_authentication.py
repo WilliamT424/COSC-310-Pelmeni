@@ -75,6 +75,7 @@ def test_login_account_without_password_returns_401(auth_client):
 def test_login_empty_password_returns_422(auth_client):
     assert login(auth_client, CASEY_EMAIL, "").status_code == 422
 
+
 @pytest.mark.parametrize("body", [
     {},
     {"email": CASEY_EMAIL},

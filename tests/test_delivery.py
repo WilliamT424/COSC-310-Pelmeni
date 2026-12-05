@@ -7,8 +7,8 @@ from auth_support import CASEY_ID
 
 
 @pytest.fixture
-def client(auth_client, isolated_users, tmp_path, monkeypatch):
-    users = json.loads(isolated_users.read_text())
+def client(auth_client, data_files):
+    users = json.loads(data_files["users"].read_text())
     customer = next(user for user in users if user["userId"] == CASEY_ID)
     order = {
         "orderId": 1,
@@ -22,10 +22,7 @@ def client(auth_client, isolated_users, tmp_path, monkeypatch):
         "status": "pending",
         "created_at": "2026-11-26T00:00:00+00:00",
     }
-    orders_file = tmp_path / "orders.json"
-    orders_file.write_text(json.dumps([order]))
-    for name in ("read_orders_file", "write_orders_file", "get_order"):
-        monkeypatch.setattr(getattr(order_repository, name), "__defaults__", (orders_file,))
+    data_files["orders"].write_text(json.dumps([order]))
     return auth_client
 
 
@@ -63,21 +60,11 @@ def test_delivery_lifecycle(client, customer_headers, admin_headers):
     assert response.json()["orderId"] == 1
     assert response.json()["customerId"] == CASEY_ID
 
-def test_restaurant_owner_cannot_manage_another_restaurants_delivery(
-    client, manager_headers, tmp_path
-):
-    client.headers.update(manager_headers)
-
-    orders_file = tmp_path / "orders.json"
-    orders = json.loads(orders_file.read_text())
-    orders[0]["restaurant_id"] = 102
-    orders_file.write_text(json.dumps(orders))
-
 
 def test_restaurant_owner_cannot_manage_another_restaurants_delivery(
-    client, manager_headers, tmp_path
+    client, manager_headers, data_files
 ):
-    orders_file = tmp_path / "orders.json"
+    orders_file = data_files["orders"]
     orders = json.loads(orders_file.read_text())
     orders[0]["restaurant_id"] = 102
     orders_file.write_text(json.dumps(orders))
@@ -97,7 +84,8 @@ def test_delivery_routes_hide_other_customers_orders(client, other_customer_head
     assert client.get(path, headers=other_customer_headers).status_code == 403
     assert client.post(path, headers=other_customer_headers).status_code == 403
     assert client.patch(f"{path}/driver", json={"driver_id": 12}, headers=other_customer_headers).status_code == 403
-    assert client.patch(f"{path}/status", json={"status": "out_for_delivery"}, headers=other_customer_headers).status_code == 403
+    assert client.patch(f"{path}/status", json={"status": "out_for_delivery"},
+                        headers=other_customer_headers).status_code == 403
     assert client.post(f"{path}/complete", headers=other_customer_headers).status_code == 403
 
 
@@ -112,12 +100,14 @@ def test_delivery_routes_require_authentication(auth_client):
     assert auth_client.post(f"{path}/complete").status_code == 401
 
 
-def test_delivery_creation_failure_preserves_order_file(client, admin_headers, tmp_path, monkeypatch):
+def test_delivery_creation_failure_preserves_order_file(client, admin_headers, data_files, monkeypatch):
+    client.headers.update(admin_headers)
+
     for status in ("confirmed", "preparing", "ready"):
         response = client.patch(f"/orders/1/status?new_status={status}", headers=admin_headers)
         assert response.status_code == 200
 
-    orders_file = tmp_path / "orders.json"
+    orders_file = data_files["orders"]
     original_orders = json.loads(orders_file.read_text())
 
     def fail_order_save(orders):
@@ -128,6 +118,6 @@ def test_delivery_creation_failure_preserves_order_file(client, admin_headers, t
     response = client.post("/orders/1/delivery", headers=admin_headers)
 
     assert response.status_code == 500
-    assert response.json()["detail"] == "Unable to access delivery data."
+    assert response.json()["detail"] == "Unable to save the delivery update."
     assert json.loads(orders_file.read_text()) == original_orders
     assert "delivery" not in json.loads(orders_file.read_text())[0]

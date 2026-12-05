@@ -6,7 +6,7 @@ import pytest
 
 from app.repositories.menu_repositories import write_menus_file
 from auth_support import CASEY_ID, USER_PATH, PASSWORD, bearer, login, token_for
-from test_critical_workflows import (
+from test_critical_workflows import (  # noqa: F401 (admin_api is a pytest fixture)
     BURGER,
     CART,
     CART_QUERY,
@@ -14,10 +14,8 @@ from test_critical_workflows import (
     FRIES,
     RESTAURANT_ID,
     add_to_cart,
-    api,
     admin_api,
     assert_checkout_refused,
-    data_files,
     edit_item,
     make_ready,
     place_order,
@@ -26,7 +24,7 @@ from test_critical_workflows import (
 )
 
 
-def test_reports_reflect_orders_made_through_the_real_workflow(api, admin_api):
+def test_reports_reflect_orders_made_through_the_real_workflow(api, admin_api):  # noqa: F811
     delivered = place_order(api, quantity=2)
     cart = api.get(f"{CART}{CART_QUERY}")
     assert cart.status_code == 200
@@ -58,7 +56,7 @@ def test_reports_reflect_orders_made_through_the_real_workflow(api, admin_api):
     assert admin_api.get("/reports/orders-by-status").json()["order_counts"] == {"cancelled": 1, "delivered": 1}
 
 
-def test_one_unavailable_item_blocks_the_whole_order(api, admin_api, data_files):
+def test_one_unavailable_item_blocks_the_whole_order(api, admin_api, data_files):  # noqa: F811
     edit_item(admin_api, FRIES, available=True)
     assert add_to_cart(api, BURGER).status_code == 200
     assert add_to_cart(api, FRIES).status_code == 200
@@ -71,7 +69,7 @@ def test_one_unavailable_item_blocks_the_whole_order(api, admin_api, data_files)
 
 
 @pytest.mark.parametrize("new_price, expected_total", [(12.5, 25.0), (5.0, 10.0)])
-def test_checkout_recalculates_after_a_price_change(api, admin_api, new_price, expected_total):
+def test_checkout_recalculates_after_a_price_change(api, admin_api, new_price, expected_total):  # noqa: F811
     cart = add_to_cart(api, quantity=2)
     assert cart.status_code == 200
     assert cart.json()["total"] == 19.98
@@ -111,7 +109,7 @@ def test_customer_address_update_applies_only_to_future_orders(api):
     }
 
 
-def test_cancelled_order_cannot_resume_fulfillment(api, admin_api, data_files):
+def test_cancelled_order_cannot_resume_fulfillment(api, admin_api, data_files):  # noqa: F811
     order_id = place_order(api)["orderId"]
     assert set_status(admin_api, order_id, "confirmed").status_code == 200
     assert set_status(api, order_id, "cancelled").status_code == 200
@@ -132,7 +130,7 @@ def test_checkout_can_be_retried_after_a_save_failure(api, data_files, monkeypat
         raise OSError("simulated persistence failure")
 
     with monkeypatch.context() as patch:
-        patch.setattr("app.services.checkout_services.write_orders_file", fail_save)
+        patch.setattr("app.repositories.order_repository.write_orders_file", fail_save)
         assert_checkout_refused(api, data_files, status_code=500)
 
     retry = api.post(CHECKOUT)
@@ -242,6 +240,6 @@ def test_new_customer_can_order_then_loses_checkout_access_on_deactivation(auth_
     )
 
     assert rejected.status_code == 401
-    assert rejected.json()["detail"] == "Not authenticated"
+    assert rejected.json()["detail"] == "Account is inactive"
     assert read(data_files["carts"]) == carts_before
     assert read(data_files["orders"]) == [order.json()]

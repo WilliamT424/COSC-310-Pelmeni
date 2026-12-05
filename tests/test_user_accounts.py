@@ -7,71 +7,59 @@ from app.services import user_services
 from app.repositories import user_repositories
 from auth_support import CASEY_ID, MORGAN_ID, NO_PASSWORD_ID, bearer, token_for
 
+
 @pytest.fixture
 def sample_user():
-    return UserCreate(name="Test User", email="test@example.com", password="test-password", street="123 Test Street", city="Kelowna", province="BC", postal_code="V1Y 1A1", country="Canada")
+    return UserCreate(
+        name="Test User", email="test@example.com", password="test-password",
+        street="123 Test Street", city="Kelowna", province="BC", postal_code="V1Y 1A1", country="Canada",
+    )
+
 
 @pytest.fixture
-def mock_user_repository(monkeypatch):
-    users = []
+def stored_users(data_files):
+    """Start with no users; call the returned function to read what has been saved."""
+    path = data_files["users"]
+    path.write_text("[]")
+    return lambda: json.loads(path.read_text())
 
-    def mock_read_all():
-        return users
 
-    def mock_read(user_id):
-        return [c for c in users if c["userId"] == user_id]
+def add_record(data_files, record):
+    data_files["users"].write_text(json.dumps([record]))
 
-    def mock_write(user_id, user_data):
-        if hasattr(user_data, "model_dump"):
-            user_data = user_data.model_dump()
 
-        existing = next((c for c in users if c["userId"] == user_id), None)
-
-        if existing:
-            existing.update(user_data)
-        else:
-            users.append(user_data)
-
-        return True
-
-    monkeypatch.setattr(user_services, "read_all_users_json_file", mock_read_all)
-    monkeypatch.setattr(user_services, "read_user_json_file", mock_read)
-    monkeypatch.setattr(user_services, "write_user_json_file", mock_write)
-
-    return users
-
-def test_register_user(sample_user, mock_user_repository):
+def test_register_user(sample_user, stored_users):
     user = user_services.register_new_user(sample_user)
 
     assert user.name == "Test User"
     assert user.email == "test@example.com"
-    assert user.status == True
+    assert user.status is True
     assert user.role == "customer"
-    assert mock_user_repository[0]["role"] == "customer"
-    assert "hashed_password" in mock_user_repository[0]
-    assert mock_user_repository[0]["hashed_password"] != sample_user.password
-    assert len(mock_user_repository) == 1
+    assert stored_users()[0]["role"] == "customer"
+    assert "hashed_password" in stored_users()[0]
+    assert stored_users()[0]["hashed_password"] != sample_user.password
+    assert len(stored_users()) == 1
 
 
-def test_public_registration_always_assigns_customer_role(sample_user, mock_user_repository):
+def test_public_registration_always_assigns_customer_role(sample_user, stored_users):
     registration = UserCreate(**{**sample_user.model_dump(), "role": "admin"})
 
     user = user_services.register_new_user(registration)
 
     assert user.role == "customer"
-    assert mock_user_repository[0]["role"] == "customer"
+    assert stored_users()[0]["role"] == "customer"
 
 
 @pytest.mark.parametrize("role, model", [
     ("customer", Customer), ("restaurant-owner", RestaurantOwner), ("admin", Admin),
 ])
-def test_user_service_loads_role_specific_profiles(role, model, sample_user, mock_user_repository):
+def test_user_service_loads_role_specific_profiles(role, model, sample_user, data_files):
     record = {"userId": 1, "name": sample_user.name, "email": sample_user.email, "status": True, "role": role}
     if role == "customer":
         record["deliveryAddress"] = Address.model_validate(sample_user.model_dump()).model_dump()
     if role == "restaurant-owner":
         record["restaurant_id"] = 101
-    mock_user_repository.append(record)
+    add_record(data_files, record)
 
     user = user_services.get_user(1)
 
@@ -149,7 +137,7 @@ def test_user_model_rejects_unsupported_role():
         ))
 
 
-def test_retrieve_user(sample_user, mock_user_repository):
+def test_retrieve_user(sample_user, stored_users):
     registered = user_services.register_new_user(sample_user)
     user = user_services.get_user(registered.userId)
 
@@ -158,13 +146,13 @@ def test_retrieve_user(sample_user, mock_user_repository):
     assert user.email == "test@example.com"
 
 
-def test_retrieve_nonexistent_user(mock_user_repository):
+def test_retrieve_nonexistent_user(stored_users):
     user = user_services.get_user(999)
 
     assert user is None
 
 
-def test_update_user_information(sample_user, mock_user_repository):
+def test_update_user_information(sample_user, stored_users):
     registered = user_services.register_new_user(sample_user)
 
     updated = user_services.update_user(registered.userId, {"name": "Updated Name", "email": "updated@example.com"})
@@ -173,7 +161,7 @@ def test_update_user_information(sample_user, mock_user_repository):
     assert updated.email == "updated@example.com"
 
 
-def test_update_delivery_address(sample_user, mock_user_repository):
+def test_update_delivery_address(sample_user, stored_users):
     registered = user_services.register_new_user(sample_user)
 
     updated = user_services.update_user(registered.userId, {"street": "456 New Street", "city": "Vancouver"})
@@ -183,70 +171,63 @@ def test_update_delivery_address(sample_user, mock_user_repository):
     assert updated.deliveryAddress.province == "BC"
 
 
-def test_deactivate_user(sample_user, mock_user_repository):
+def test_deactivate_user(sample_user, stored_users):
     registered = user_services.register_new_user(sample_user)
 
     deactivated = user_services.deactivate_user(registered.userId)
 
     assert deactivated.userId == registered.userId
-    assert deactivated.status == False
+    assert deactivated.status is False
 
 
-def test_deactivate_nonexistent_user(mock_user_repository):
-    user = user_services.deactivate_user(999)
+def test_deactivate_nonexistent_user(stored_users):
+    with pytest.raises(user_services.UserNotFound):
+        user_services.deactivate_user(999)
 
-    assert user == None
 
 def test_read_all_users(tmp_path):
     file_path = tmp_path / "users.json"
     users = [{"userId": 1, "name": "John"}, {"userId": 2, "name": "Jane"}]
     file_path.write_text(json.dumps(users))
 
-    result = user_repositories.read_all_users_json_file(file_path)
+    result = user_repositories.read_users_file(file_path)
 
-    assert len(result) == 2
-    assert result[0]["name"] == "John"
-    assert result[1]["name"] == "Jane"
+    assert [user["name"] for user in result] == ["John", "Jane"]
 
-def test_read_user_by_id(tmp_path):
+
+def test_legacy_customer_rows_are_read_as_users(tmp_path):
     file_path = tmp_path / "users.json"
+    file_path.write_text(json.dumps([{"customerId": 4, "name": "John"}]))
+
+    assert user_repositories.read_users_file(file_path) == [{"userId": 4, "name": "John", "role": "customer"}]
+
+
+def test_read_user_by_id(data_files):
     users = [{"userId": 1, "name": "John"}, {"userId": 2, "name": "Jane"}]
-    file_path.write_text(json.dumps(users))
+    data_files["users"].write_text(json.dumps(users))
 
-    result = user_repositories.read_user_json_file(2, file_path)
+    assert user_repositories.get_user(2)["name"] == "Jane"
 
-    assert len(result) == 1
-    assert result[0]["name"] == "Jane"
 
-def test_write_new_user_preserves_existing(tmp_path):
-    file_path = tmp_path / "users.json"
-    users = [{"userId": 1, "name": "John"}]
-    file_path.write_text(json.dumps(users))
+def test_add_user_preserves_existing(data_files):
+    add_record(data_files, {"userId": 1, "name": "John", "email": "john@example.com"})
 
-    new_user = {"userId": 2, "name": "Jane"}
-    user_repositories.write_user_json_file(2, new_user, file_path)
+    added = user_repositories.add_user({"name": "Jane", "email": "jane@example.com"})
 
-    result = json.loads(file_path.read_text())
+    assert added["userId"] == 2
+    assert [user["name"] for user in json.loads(data_files["users"].read_text())] == ["John", "Jane"]
 
-    assert len(result) == 2
-    assert result[0]["name"] == "John"
-    assert result[1]["name"] == "Jane"
 
-def test_update_existing_user(tmp_path):
-    file_path = tmp_path / "users.json"
-    users = [{"userId": 1, "name": "John", "email": "john@example.com"}]
-    file_path.write_text(json.dumps(users))
+def test_modify_existing_user(data_files):
+    add_record(data_files, {"userId": 1, "name": "John", "email": "john@example.com"})
 
-    updated_user = {"userId": 1, "name": "Updated John", "email": "new@example.com"}
-    user_repositories.write_user_json_file(1, updated_user, file_path)
+    user_repositories.modify_user(1, lambda u: u.update(name="Updated John", email="new@example.com"))
 
-    result = json.loads(file_path.read_text())
+    result = json.loads(data_files["users"].read_text())
+    assert result == [{"userId": 1, "name": "Updated John", "email": "new@example.com", "role": "customer"}]
 
-    assert len(result) == 1
-    assert result[0]["name"] == "Updated John"
-    assert result[0]["email"] == "new@example.com"
 
-def test_update_name_preserves_other_information(sample_user, mock_user_repository):
+def test_update_name_preserves_other_information(sample_user, stored_users):
     registered = user_services.register_new_user(sample_user)
 
     updated = user_services.update_user(registered.userId, {"name": "New Name"})
@@ -255,7 +236,8 @@ def test_update_name_preserves_other_information(sample_user, mock_user_reposito
     assert updated.email == "test@example.com"
     assert updated.deliveryAddress.street == "123 Test Street"
 
-def test_update_one_address_field(sample_user, mock_user_repository):
+
+def test_update_one_address_field(sample_user, stored_users):
     registered = user_services.register_new_user(sample_user)
 
     updated = user_services.update_user(registered.userId, {"city": "Vancouver"})
@@ -266,50 +248,28 @@ def test_update_one_address_field(sample_user, mock_user_repository):
     assert updated.deliveryAddress.postal_code == "V1Y 1A1"
     assert updated.deliveryAddress.country == "Canada"
 
-def test_deactivation_is_saved(sample_user, mock_user_repository):
+
+def test_deactivation_is_saved(sample_user, stored_users):
     registered = user_services.register_new_user(sample_user)
 
     user_services.deactivate_user(registered.userId)
 
-    assert mock_user_repository[0]["status"] == False
+    assert stored_users()[0]["status"] is False
+
 
 @pytest.fixture
-def real_user_repository(tmp_path, monkeypatch):
-    file_path = tmp_path / "users.json"
-    users = [{
+def real_user_repository(data_files):
+    add_record(data_files, {
         "userId": 1,
         "name": "John",
         "email": "john@example.com",
         "deliveryAddress": {
-            "street": "123 Test Street",
-            "city": "Kelowna",
-            "province": "BC",
-            "postal_code": "V1Y 1A1",
-            "country": "Canada"
+            "street": "123 Test Street", "city": "Kelowna", "province": "BC",
+            "postal_code": "V1Y 1A1", "country": "Canada",
         },
-        "status": True
-    }]
-    file_path.write_text(json.dumps(users))
-
-    def write_user(user_id, user_data):
-        if hasattr(user_data, "model_dump"):
-            user_data = user_data.model_dump()
-
-        return user_repositories.write_user_json_file(
-            user_id,
-            user_data,
-            file_path
-        )
-
-    monkeypatch.setattr(
-        user_services,
-        "write_user_json_file",
-        write_user
-    )
-
-    monkeypatch.setattr(user_services, "read_all_users_json_file", lambda: user_repositories.read_all_users_json_file(file_path))
-    monkeypatch.setattr(user_services, "read_user_json_file", lambda user_id: user_repositories.read_user_json_file(user_id, file_path))
-    return file_path
+        "status": True,
+    })
+    return data_files["users"]
 
 
 def test_register_user_integration(sample_user, real_user_repository):
@@ -340,20 +300,26 @@ def test_deactivate_user_integration(real_user_repository):
     assert saved[0]["status"] is False
 
 
-def test_register_duplicate_email(sample_user, mock_user_repository):
+def test_register_duplicate_email(sample_user, stored_users):
     user_services.register_new_user(sample_user)
-    duplicate = user_services.register_new_user(sample_user)
-    
-    assert len(mock_user_repository) == 1
-    assert duplicate == "Please update your existing account instead of creating a new one."
 
-def test_update_nonexistent_user(mock_user_repository):
-    result = user_services.update_user(999, {"name": "New Name"})
-    assert result == None
+    with pytest.raises(user_services.DuplicateEmail, match="Please update your existing account"):
+        user_services.register_new_user(sample_user)
 
-def test_update_multiple_address_fields(sample_user, mock_user_repository):
+    assert len(stored_users()) == 1
+
+
+def test_update_nonexistent_user(stored_users):
+    with pytest.raises(user_services.UserNotFound):
+        user_services.update_user(999, {"name": "New Name"})
+
+
+def test_update_multiple_address_fields(sample_user, stored_users):
     registered = user_services.register_new_user(sample_user)
-    updated = user_services.update_user(registered.userId, {"street": "456 New Street", "city": "Vancouver", "province": "ON", "postal_code": "K1A 0B1", "country": "Canada"})
+    changes = {
+        "street": "456 New Street", "city": "Vancouver", "province": "ON", "postal_code": "K1A 0B1", "country": "Canada",
+    }
+    updated = user_services.update_user(registered.userId, changes)
     assert updated.deliveryAddress.street == "456 New Street"
     assert updated.deliveryAddress.city == "Vancouver"
     assert updated.deliveryAddress.province == "ON"

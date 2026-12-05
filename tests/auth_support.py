@@ -20,7 +20,7 @@ not_implemented = pytest.mark.xfail(
     reason="planned feature, not implemented in the backend yet", strict=True,
 )
 
-#userId is an int in storage; the JWT "sub" claim is its string form.
+# userId is an int in storage; the JWT "sub" claim is its string form.
 CASEY_ID, CASEY_EMAIL = 9001, "casey.customer@example.com"
 MORGAN_ID, MORGAN_EMAIL = 9002, "morgan.owner@example.com"
 INACTIVE_ID, INACTIVE_EMAIL = 9003, "ian.inactive@example.com"
@@ -65,7 +65,6 @@ def sample_users():
         _user(ADMIN_ID, "Alex Admin", ADMIN_EMAIL, role="admin"),
         _user(OTHER_CUSTOMER_ID, "Jordan Customer", OTHER_CUSTOMER_EMAIL),
     ]
-
 
 
 NEW_RESTAURANT = {"name": "Auth Cafe", "rating": 4.2, "cuisine": "Fusion", "deliveryTime": 20}

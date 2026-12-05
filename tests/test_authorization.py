@@ -101,12 +101,13 @@ KNOWN_PROTECTED = {
 
 
 def _write_routes():
-    from fastapi.routing import APIRoute
     from app.main import app
-    for route in app.routes:
-        if isinstance(route, APIRoute) and route.path not in PUBLIC_AUTH_PATHS:
-            for method in route.methods & {"POST", "PUT", "PATCH", "DELETE"}:
-                yield method, route.path
+    # The OpenAPI schema lists every route, including those added through routers
+    for path, operations_by_method in app.openapi()["paths"].items():
+        if path in PUBLIC_AUTH_PATHS:
+            continue
+        for method in {m.upper() for m in operations_by_method} & {"POST", "PUT", "PATCH", "DELETE"}:
+            yield method, path
 
 
 def _write_route_params():

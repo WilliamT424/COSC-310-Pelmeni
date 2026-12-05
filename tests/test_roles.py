@@ -6,12 +6,14 @@ from app.main import app
 from app.dependencies import dependencies
 from app.dependencies.dependencies import get_current_user
 from app.services.auth_services import create_access_token, SECRET_KEY
-from app.services import reporting_services
+from app.repositories import order_repository
 from app.schemas.user import Admin
+
 
 @pytest.fixture
 def client():
     return TestClient(app)
+
 
 @pytest.fixture
 def customer():
@@ -22,6 +24,7 @@ def customer():
         "status": True
     }
 
+
 @pytest.fixture
 def another_customer():
     return {
@@ -30,6 +33,7 @@ def another_customer():
         "role": "customer",
         "status": True
     }
+
 
 @pytest.fixture
 def restaurant_owner():
@@ -40,6 +44,7 @@ def restaurant_owner():
         "status": True
     }
 
+
 @pytest.fixture
 def another_restaurant_owner():
     return {
@@ -49,6 +54,7 @@ def another_restaurant_owner():
         "status": True
     }
 
+
 @pytest.fixture
 def admin():
     return {
@@ -56,6 +62,7 @@ def admin():
         "role": "admin",
         "status": True
     }
+
 
 @pytest.fixture
 def login_as():
@@ -78,6 +85,7 @@ def login_as():
         app.dependency_overrides[get_current_user] = (
             previous_override
         )
+
 
 @pytest.fixture
 def mock_order(monkeypatch):
@@ -104,6 +112,7 @@ def mock_order(monkeypatch):
     )
 
     return orders
+
 
 @pytest.fixture
 def mock_reporting_orders(monkeypatch):
@@ -141,13 +150,13 @@ def mock_reporting_orders(monkeypatch):
     ]
 
     monkeypatch.setattr(
-        reporting_services,
+        order_repository,
         "read_orders_file",
-        lambda: orders
+        lambda file_path=None: orders
     )
 
     monkeypatch.setattr(
-        reporting_services,
+        order_repository,
         "get_orders_by_restaurant",
         lambda restaurant_id: [
             order for order in orders
@@ -158,24 +167,25 @@ def mock_reporting_orders(monkeypatch):
     return orders
 
 
-
 def test_customer_cannot_create_restaurant(client, login_as, customer):
     login_as(customer)
-    response = client.post( "/restaurants",json={})
+    response = client.post("/restaurants", json={})
 
     assert response.status_code == 403
 
+
 def test_owner_cannot_create_restaurant(client, login_as, restaurant_owner):
     login_as(restaurant_owner)
-    response = client.post("/restaurants",json={})
+    response = client.post("/restaurants", json={})
 
     assert response.status_code == 403
 
 
 def test_unauthenticated_cannot_create_restaurant(client):
-    response = client.post( "/restaurants", json={})
+    response = client.post("/restaurants", json={})
 
     assert response.status_code == 401
+
 
 def test_customer_cannot_update_restaurant(client, login_as, customer):
     login_as(customer)
@@ -203,16 +213,17 @@ def test_admin_can_manage_any_restaurant(admin):
 
         assert result == admin
 
+
 def test_customer_cannot_add_menu_item(client, login_as, customer):
     login_as(customer)
-    response = client.post("/restaurants/1/menus/1/items",json={})
+    response = client.post("/restaurants/1/menus/1/items", json={})
 
     assert response.status_code == 403
 
 
 def test_owner_cannot_add_item_to_another_restaurant(client, login_as, restaurant_owner):
     login_as(restaurant_owner)
-    response = client.post("/restaurants/2/menus/1/items",json={})
+    response = client.post("/restaurants/2/menus/1/items", json={})
 
     assert response.status_code == 403
 
@@ -230,6 +241,7 @@ def test_owner_cannot_update_another_restaurants_item(client, login_as, restaura
 
     assert response.status_code == 403
 
+
 def test_customer_cannot_access_another_profile(client, login_as, customer):
     login_as(customer)
     response = client.get("/users/2")
@@ -237,7 +249,7 @@ def test_customer_cannot_access_another_profile(client, login_as, customer):
     assert response.status_code == 403
 
 
-def test_owner_cannot_access_another_profile (client, login_as, restaurant_owner):
+def test_owner_cannot_access_another_profile(client, login_as, restaurant_owner):
     login_as(restaurant_owner)
     response = client.get("/users/1")
 
@@ -259,14 +271,14 @@ def test_customer_cannot_access_another_cart(client, login_as, customer):
 
 def test_owner_cannot_access_customer_cart(client, login_as, restaurant_owner):
     login_as(restaurant_owner)
-    response = client.get("/customers/1/cart",params={"restaurant_id": 1})
+    response = client.get("/customers/1/cart", params={"restaurant_id": 1})
 
     assert response.status_code == 403
 
 
-def test_admin_cannot_checkout_as_customer( client, login_as, admin):
+def test_admin_cannot_checkout_as_customer(client, login_as, admin):
     login_as(admin)
-    response = client.post("/customers/1/checkout", params={"restaurant_id": 1} )
+    response = client.post("/customers/1/checkout", params={"restaurant_id": 1})
 
     assert response.status_code == 403
 
@@ -276,6 +288,7 @@ def test_customer_cannot_checkout_another_customers_cart(client, login_as, custo
     response = client.post("/customers/2/checkout", params={"restaurant_id": 1})
 
     assert response.status_code == 403
+
 
 def test_customer_can_access_own_order(customer, mock_order):
     result = dependencies.require_order_access(order_id=1, current_user=customer)
@@ -316,6 +329,7 @@ def test_access_nonexistent_order(client, login_as, admin, mock_order):
 
     assert response.status_code == 404
 
+
 def test_customer_cannot_advance_order_status(client, login_as, customer, mock_order):
     login_as(customer)
     response = client.patch("/orders/1/status", params={"new_status": "delivered"})
@@ -354,6 +368,7 @@ def test_admin_can_manage_all_orders(admin, mock_order):
         result = dependencies.require_order_management(order_id=order_id, current_user=admin)
 
         assert result == admin
+
 
 def test_customer_cannot_create_delivery(client, login_as, customer, mock_order):
     login_as(customer)
@@ -417,6 +432,7 @@ def test_owner_cannot_view_another_restaurants_delivery(client, login_as, restau
 
     assert response.status_code == 403
 
+
 @pytest.mark.parametrize(
     "endpoint",
     [
@@ -475,6 +491,7 @@ def test_owner_can_access_reports(client, login_as, restaurant_owner, mock_repor
 
     assert response.status_code == 200
 
+
 def test_owner_cannot_see_other_restaurants_revenue(client, login_as, restaurant_owner, mock_reporting_orders):
     login_as(restaurant_owner)
     response = client.get("/reports/revenue-by-restaurant")
@@ -525,6 +542,7 @@ def test_admin_sees_all_restaurants_revenue(client, login_as, admin, mock_report
     }
 
     assert restaurant_ids == {1, 2}
+
 
 def test_invalid_token_is_rejected(client):
     response = client.get("/auth/me", headers={"Authorization": "Bearer invalid-token"})
@@ -612,4 +630,3 @@ def test_valid_token_is_accepted(client, monkeypatch):
     assert response.status_code == 200
     assert response.json()["userId"] == 13
     assert response.json()["role"] == "admin"
-
