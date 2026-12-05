@@ -4,10 +4,20 @@ const userTokenKey = "pelmeniUserToken";
 let signInDestination = "#/account";
 let registeredEmail = "";
 let signInMessage = "";
-let currentRole = null;
+let currentUser = null; // the /auth/me response; null until loaded or when signed out
+
+// These only decide what to show. The backend enforces every permission itself.
+function isAdmin() {
+  return currentUser?.role === "admin";
+}
 
 function isManager() {
-  return currentRole === "restaurant-owner" || currentRole === "admin";
+  return isAdmin() || currentUser?.role === "restaurant-owner";
+}
+
+function canManageRestaurant(restaurantId) {
+  return isAdmin() ||
+    (currentUser?.role === "restaurant-owner" && currentUser.restaurant_id === Number(restaurantId));
 }
 
 // Small helpers -------------------------------------------------------------
@@ -102,9 +112,10 @@ async function detailView(id) {
     el("h2", {}, restaurant.name),
     el("p", { className: "muted" },
       `${restaurant.cuisine} · rating ${restaurant.rating} · ${restaurant.deliveryTime} min delivery`),
-    ...(isManager()
+    ...(canManageRestaurant(id)
       ? [el("p", {}, el("a", { href: `#/restaurant/${id}/edit` }, "Edit restaurant"))]
-      : [el("p", {}, el("a", { href: `#/cart/${id}` }, "View My Cart"))]),
+      : []),
+    ...(isManager() ? [] : [el("p", {}, el("a", { href: `#/cart/${id}` }, "View My Cart"))]),
     el("h3", {}, "Menu"),
     menusBox,
   );
@@ -123,7 +134,7 @@ async function detailView(id) {
       detailView(id);
     });
     menusBox.append(el("h4", {}, menu.name), list);
-    if (isManager()) menusBox.append(el("details", {}, el("summary", {}, "Add item"), addForm));
+    if (canManageRestaurant(id)) menusBox.append(el("details", {}, el("summary", {}, "Add item"), addForm));
     try {
       // Items come from the dedicated menu-items endpoint
       const items = await api(`/restaurants/${id}/menus/${menu.id}/items`);
@@ -254,7 +265,7 @@ function itemCard(restaurantId, menuId, item) {
     await api(`/restaurants/${restaurantId}/menus/${menuId}/items/${item.id}`, jsonRequest("PATCH", data));
     detailView(restaurantId);
   });
-  if (isManager()) card.append(el("details", {}, el("summary", {}, "Edit"), editForm));
+  if (canManageRestaurant(restaurantId)) card.append(el("details", {}, el("summary", {}, "Edit"), editForm));
   return card;
 }
 
@@ -466,6 +477,10 @@ async function ordersView() {
           el("p", {}, `Placed: ${placedDate}`)
         );
 
+        if (canCancel(order)) {
+          orderCard.append(statusButton(order.orderId, "cancelled", ordersView));
+        }
+
         container.append(orderCard);
       }
     }
@@ -611,8 +626,10 @@ function editableUserField(userId, label, key, value, type = "text") {
   );
 }
 
+// Renders your own account, or (for admins) another user's profile
 function showUser(user) {
   const id = user.userId;
+  const isSelf = id === currentUser?.userId;
   const address = user.deliveryAddress;
   const profile = el("section", { className: "account-details" },
     editableUserField(id, "Name", "name", user.name),
@@ -645,11 +662,15 @@ function showUser(user) {
   if (user.status) {
     const deactivateButton = el("button", { type: "button" }, "Deactivate account");
     deactivateButton.addEventListener("click", async () => {
-      if (!confirm("Deactivate your account?")) return;
+      if (!confirm(isSelf ? "Deactivate your account?" : `Deactivate ${user.name}'s account?`)) return;
       deactivateButton.disabled = true;
       const token = PelmeniAuth.getToken();
       try {
         await api(`/users/${id}/deactivate`, { method: "POST" });
+        if (!isSelf) {
+          if (view.contains(deactivateButton)) await route();
+          return;
+        }
         if (token === PelmeniAuth.getToken()) PelmeniAuth.logout();
         if (view.contains(deactivateButton)) {
           signInMessage = "Your account was deactivated.";
@@ -669,7 +690,7 @@ function showUser(user) {
     actions.push(deactivateButton);
   }
   view.replaceChildren(
-    el("h2", {}, "My Account"),
+    el("h2", {}, isSelf ? "My Account" : `User #${id}`),
     statusText,
     profile,
     el("div", { className: "customer-actions" }, ...actions),
@@ -687,10 +708,16 @@ function updateAuthNavigation() {
   document.getElementById("customer-link").hidden = loggedIn;
   document.getElementById("account-link").hidden = !loggedIn;
   document.getElementById("logout-button").hidden = !loggedIn;
-  document.getElementById("orders-link").hidden = !loggedIn || currentRole !== "customer";
-  document.getElementById("delivery-link").hidden = !loggedIn || currentRole === null;
-  document.getElementById("add-restaurant-link").hidden = !isManager();
+  document.getElementById("orders-link").hidden = currentUser?.role !== "customer";
+  document.getElementById("delivery-link").hidden = currentUser === null;
+  document.getElementById("manage-orders-link").hidden = !isManager();
   document.getElementById("reports-link").hidden = !isManager();
+  document.getElementById("add-restaurant-link").hidden = !isAdmin();
+  document.getElementById("users-link").hidden = !isAdmin();
+
+  const ownRestaurant = document.getElementById("my-restaurant-link");
+  ownRestaurant.hidden = currentUser?.role !== "restaurant-owner";
+  if (!ownRestaurant.hidden) ownRestaurant.href = `#/restaurant/${currentUser.restaurant_id}`;
 }
 
 function registrationView() {
@@ -756,10 +783,10 @@ async function accountView() {
   const message = el("p", { role: "status" }, "Loading your account...");
   view.replaceChildren(el("h2", {}, "My Account"), message);
   try {
-    const currentUser = await PelmeniAuth.getCurrentUser();
+    const account = await PelmeniAuth.getCurrentUser();
     if (!view.contains(message)) return;
 
-    const user = await api(`/users/${currentUser.userId}`);
+    const user = await api(`/users/${account.userId}`);
     if (view.contains(message)) showUser(user);
   } catch (err) {
     if (!view.contains(message)) return;
@@ -775,38 +802,58 @@ document.getElementById("logout-button").addEventListener("click", () => {
   else location.hash = "#/";
 });
 window.addEventListener("authchange", () => {
-  currentRole = null;
+  currentUser = null;
   updateAuthNavigation();
 });
 updateAuthNavigation();
 
 // Router --------------------------------------------------------------------
+
+// Returns why the signed-in user may not open this page, or null if they may
+function accessError([page, id, action]) {
+  if (page === "new" || page === "users") {
+    return isAdmin() ? null : "This page requires an administrator account.";
+  }
+  if (page === "reports" || page === "manage-orders") {
+    return isManager() ? null : "This page requires a restaurant owner or administrator account.";
+  }
+  if (page === "restaurant" && action === "edit") {
+    return canManageRestaurant(id) ? null : "You can only edit a restaurant you manage.";
+  }
+  if (page === "cart" || page === "orders") {
+    return currentUser?.role === "customer" ? null : "This page requires a customer account.";
+  }
+  return null;
+}
+
+function requiresSignIn([page, , action]) {
+  return ["new", "users", "reports", "manage-orders", "cart", "orders"].includes(page) ||
+    (page === "restaurant" && action === "edit");
+}
+
 async function route() {
   const requestedHash = location.hash;
   const token = PelmeniAuth.getToken();
   const parts = requestedHash.replace(/^#\//, "").split("/").filter(Boolean);
-  const managerPage = parts[0] === "new" || parts[0] === "reports" ||
-    (parts[0] === "restaurant" && parts[2] === "edit");
-  const customerPage = parts[0] === "cart" || parts[0] === "orders";
   try {
-    if (token && currentRole === null) {
+    if (token && currentUser === null) {
       try {
         const user = await PelmeniAuth.getCurrentUser();
         if (token !== PelmeniAuth.getToken() || requestedHash !== location.hash) return;
-        currentRole = user.role;
+        currentUser = user;
         updateAuthNavigation();
       } catch (err) {
         if (err.status !== 401) throw err;
         if (requestedHash !== location.hash) return;
       }
     }
-    if ((managerPage || customerPage) && !PelmeniAuth.isLoggedIn()) {
+    if (requiresSignIn(parts) && !PelmeniAuth.isLoggedIn()) {
       redirectToSignIn();
       return;
     }
-    if ((managerPage && !isManager()) || (customerPage && isManager())) {
-      view.replaceChildren(el("h2", {}, "Access denied"),
-        el("p", { role: "alert" }, managerPage ? "This page requires a manager account." : "This page requires a customer account."));
+    const denied = accessError(parts);
+    if (denied) {
+      view.replaceChildren(el("h2", {}, "Access denied"), el("p", { role: "alert" }, denied));
       return;
     }
     if (parts.length === 0) await listView();
@@ -820,6 +867,8 @@ async function route() {
     else if (parts[0] === "orders") await ordersView();
     else if (parts[0] === "delivery") await deliveryView(parts[1]);
     else if (parts[0] === "reports") await reportsView();
+    else if (parts[0] === "manage-orders") await manageOrdersView(parts[1]);
+    else if (parts[0] === "users") await usersView(parts[1]);
     else view.replaceChildren(el("p", {}, "Page not found."));
   } catch (err) {
     if (requestedHash === location.hash) showError(err);

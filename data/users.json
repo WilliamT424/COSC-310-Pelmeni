@@ -2,7 +2,7 @@
     {
         "name":  "Emily Johnson",
         "email":  "emily.johnson@gmail.com",
-        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$P1izOGAaw6JA+v47inysMg$phaNxO4zWpHgJxOJwGkqyYB+xfdLY8wxc78yyZhI30M",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$8+DaGCJgNZ0j1hmrseT1bg$YKL+BqogIaIc4azNfYdDYOjEVtaAUiJ3ZnkYwUI2IbE",
         "deliveryAddress":  {
                                 "street":  "1450 Bernard Avenue",
                                 "city":  "Kelowna",
@@ -77,6 +77,7 @@
     {
         "name":  "noor",
         "email":  "qwert@qwert.com",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$2NhlQC4u9DzZtw+cQozIeQ$i/f4MASLjkq5kyrAwjQIiZCVfzZhf/v4B9vQ2ia0TZA",
         "deliveryAddress":  {
                                 "street":  "dundas",
                                 "city":  "trnto",
@@ -91,6 +92,7 @@
     {
         "name":  "noor",
         "email":  "asd@qwert",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$unVqYV6w8GjI1WXEwvDqPg$Advc8BcbwY8vXirQpKVmydj6bvQbkwg9Yl8dj2JH0Ho",
         "deliveryAddress":  {
                                 "street":  "dda",
                                 "city":  "asd",
@@ -105,6 +107,7 @@
     {
         "name":  "ssf",
         "email":  "fafd@asd",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$rokHyXVnfZv9LVt0gAKcxA$lFqGpeqh04FETwjlTHNBb2JXKTzypJA0hZ6+q5BZwpk",
         "deliveryAddress":  {
                                 "street":  "asd",
                                 "city":  "asd",
@@ -119,6 +122,7 @@
     {
         "name":  "test",
         "email":  "test@test.ca",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$TPMVlnm0MWrekov1t7Dteg$G+8AFADqUY/rjY6t/jOhb8nOPPTSlL7QvrAHTlgBWhI",
         "deliveryAddress":  {
                                 "street":  "test",
                                 "city":  "test",
@@ -133,6 +137,7 @@
     {
         "name":  "test",
         "email":  "test@test",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$mVK4jIIVkVJUQ1iufLY4og$X8D8t3bIgZVLQgPX11yXgAbs2Msbz/JucVUoBvB83t8",
         "deliveryAddress":  {
                                 "street":  "test",
                                 "city":  "test",
@@ -145,24 +150,27 @@
         "role":  "customer"
     },
     {
-        "name":  "test1",
-        "email":  "test@test1",
+        "name":  "Zakura Owner",
+        "email":  "owner.zakura@pelmeni.test",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$bECddxRL76tYXYVOWEPQgg$bLQ4Rnyid+iP9R4CKc4kXCkQ4PSzEURHDAr5FJcKtQU",
         "status":  true,
         "userId":  11,
         "role":  "restaurant-owner",
         "restaurant_id":  1
     },
     {
-        "name":  "test",
-        "email":  "tests@test",
+        "name":  "Marani Owner",
+        "email":  "owner.marani@pelmeni.test",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$osivjI+scmOyRtlq3QDkyA$ePT+pqxKcc2Jq6Rq0Mi/XkJP0L2lhCsrrsrfi6Abrg4",
         "status":  true,
         "userId":  12,
         "role":  "restaurant-owner",
         "restaurant_id":  2
     },
     {
-        "name":  "zxcv",
-        "email":  "zxcv@zxvv",
+        "name":  "Pelmeni Admin",
+        "email":  "admin@pelmeni.test",
+        "hashed_password":  "$argon2id$v=19$m=65536,t=3,p=4$lhOAKB+ZNgODHC8hvTAfSA$wHAY7qfbVbZsn1olFRacoNIvHJhCCQAj1fLtjzgVeVc",
         "status":  true,
         "userId":  13,
         "role":  "admin"
