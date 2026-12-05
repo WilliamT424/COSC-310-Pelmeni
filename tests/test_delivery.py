@@ -32,24 +32,24 @@ def client(auth_client, isolated_users, tmp_path, monkeypatch):
 def test_delivery_lifecycle(client, manager_headers):
     client.headers.update(manager_headers)
     delivery = "/orders/1/delivery"
-    assert client.get(delivery).status_code == 404
-    assert client.post(delivery).status_code == 409
+    assert client.get(delivery, headers=manager_headers).status_code == 404
+    assert client.post(delivery, headers=manager_headers).status_code == 409
     for status in ("confirmed", "preparing", "ready"):
         assert client.patch(f"/orders/1/status?new_status={status}").status_code == 200
     assert client.patch("/orders/1/status?new_status=out_for_delivery").status_code == 409
-    assert client.post(delivery).status_code == 201
-    assert client.post(delivery).status_code == 409
-    assert client.post(f"{delivery}/complete").status_code == 409
+    assert client.post(delivery, headers=manager_headers).status_code == 201
+    assert client.post(delivery, headers=manager_headers).status_code == 409
+    assert client.post(f"{delivery}/complete", headers=manager_headers).status_code == 409
     progress = {"status": "out_for_delivery"}
-    assert client.patch(f"{delivery}/status", json=progress).status_code == 409
-    assert client.patch(f"{delivery}/driver", json={"driver_id": 0}).status_code == 422
-    assert client.patch(f"{delivery}/driver", json={"driver_id": 12}).json()["status"] == "assigned"
-    assert client.patch(f"{delivery}/status", json=progress).json()["status"] == "out_for_delivery"
+    assert client.patch(f"{delivery}/status", headers=manager_headers, json=progress).status_code == 409
+    assert client.patch(f"{delivery}/driver", headers=manager_headers, json={"driver_id": 0}).status_code == 422
+    assert client.patch(f"{delivery}/driver", headers=manager_headers, json={"driver_id": 12}).json()["status"] == "assigned"
+    assert client.patch(f"{delivery}/status", headers=manager_headers, json=progress).json()["status"] == "out_for_delivery"
     assert client.get("/orders/1").json()["status"] == "out_for_delivery"
     assert client.patch("/orders/1/status?new_status=delivered").status_code == 409
-    assert client.patch(f"{delivery}/driver", json={"driver_id": 13}).status_code == 409
-    assert client.post(f"{delivery}/complete").json()["status"] == "delivered"
-    assert client.post(f"{delivery}/complete").status_code == 200
+    assert client.patch(f"{delivery}/driver", headers=manager_headers, json={"driver_id": 13}).status_code == 409
+    assert client.post(f"{delivery}/complete", headers=manager_headers).json()["status"] == "delivered"
+    assert client.post(f"{delivery}/complete", headers=manager_headers).status_code == 200
     assert client.get(delivery).json() == {"order_id": 1, "driver_id": 12, "status": "delivered"}
 
     response = client.get("/orders/1")
@@ -78,6 +78,7 @@ def test_restaurant_owner_cannot_manage_another_restaurants_delivery(
 
 
 def test_delivery_routes_require_authentication(auth_client):
+    assert auth_client.get("/deliveries").status_code == 401
     path = "/orders/1/delivery"
     assert auth_client.get(path).status_code == 401
     assert auth_client.post(path).status_code == 401
@@ -100,7 +101,7 @@ def test_delivery_creation_failure_preserves_order_file(client, manager_headers,
 
     monkeypatch.setattr(order_repository, "write_orders_file", fail_order_save)
 
-    response = client.post("/orders/1/delivery")
+    response = client.post("/orders/1/delivery", headers=manager_headers)
 
     assert response.status_code == 500
     assert response.json()["detail"] == "Unable to access delivery data."

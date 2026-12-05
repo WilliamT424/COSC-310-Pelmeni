@@ -44,6 +44,14 @@ def update_user(user_id: int, updates: dict) -> User | None:
     if not users:
         return None
 
+    if "email" in updates:
+        all_users = read_all_users_json_file()
+        if any(
+            user["email"] == updates["email"] and user["userId"] != user_id
+            for user in all_users
+        ):
+            raise ValueError("Email is already in use")
+
     user = dict(users[0])
     address_changes = {key: value for key, value in updates.items() if key in Address.model_fields}
     if address_changes:

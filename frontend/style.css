@@ -29,3 +29,20 @@ button { padding: 8px 14px; cursor: pointer; }
 @media (max-width: 520px) { .account-details { grid-template-columns: 100px minmax(0, 1fr) 32px; width: 100%; } .account-value { max-width: none; min-width: 0; } }
 .account-links {display: flex; gap: 20px; margin-top: 20px; flex-wrap: wrap;}
 .account-links a {display: inline-block;}
+.reports-heading {display: flex; justify-content: space-between;  align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px;}
+.report-summary {display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px;}
+.report-stat {text-align: center;}
+.report-stat p {margin: 5px 0;}
+.report-stat h3 {font-size: 1.6rem; margin: 10px 0; color: #b5412b;}
+.report-section {margin-bottom: 20px; overflow-x: auto;}
+.report-section h3 {margin-top: 5px;}
+.report-table {width: 100%; border-collapse: collapse;}
+.report-table th, .report-table td {padding: 12px; text-align: left; border-bottom: 1px solid #ddd;}
+.report-table th {background-color: #f6f6f6; font-weight: bold;}
+.report-table tbody tr:hover {background-color: #fafafa;}
+@media (max-width: 600px) { .report-summary {grid-template-columns: 1fr }}
+
+.delivery-controls { margin: 0 0 12px; }
+.delivery-controls button { align-self: start; }
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+nav a { margin: 0; }

@@ -16,10 +16,11 @@ from app.dependencies.dependencies import get_current_user, require_customer_own
 from app.schemas.auth import LoginRequest, Token
 from app.schemas.cart import Cart, CartItemCreate, CartItemUpdate
 from app.schemas.order import Order, OrdersResponse, OrderStatus
-from app.services.cart_services import create_cart, get_customer_cart, add_item_to_cart, update_cart_item, remove_cart_item, clear_cart
+from app.services.cart_services import create_cart, get_customer_cart, add_item_to_cart, update_cart_item, remove_cart_item, clear_cart, RestaurantNotFound
 from fastapi import Depends
-from app.schemas.delivery import Delivery, DeliveryProgress, DriverAssignment
+from app.schemas.delivery import Delivery, DeliveryOrderSummary, DeliveryProgress, DriverAssignment
 from app.services import delivery_services
+from app.repositories import order_repository
 from app.services.reporting_services import get_most_ordered_items, get_order_counts_by_status, get_revenue_by_restaurant
 from app.schemas.reporting import MostOrderedItemsReport, OrderStatusReport, RevenueReport
 logger = logging.getLogger(__name__)
@@ -85,7 +86,8 @@ async def update_user_route(
     try:
         user = update_user(user_id, updates.model_dump(exclude_unset=True))
     except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+        status_code = 409 if str(error) == "Email is already in use" else 422
+        raise HTTPException(status_code=status_code, detail=str(error)) from error
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     return user
@@ -168,14 +170,18 @@ async def get_single_menu_item(restaurant_id: int, menu_id: int, item_id: int):
     status_code=201,
     summary="Create or retrieve a customer's cart",
     description="Creates an empty cart for the customer and restaurant, or returns the existing cart.",
-    responses={404: {"description": "Customer not found or inactive"}},
+    responses={404: {"description": "Customer not found or inactive, or restaurant not found"},
+               422: {"description": "Missing or invalid restaurant_id"}},
 )
 async def create_customer_cart(
     customer_id: int,
-    restaurant_id: int | None = None,
+    restaurant_id: int,
     customer=Depends(require_customer_ownership)
 ):
-    cart = create_cart(customer_id, restaurant_id)
+    try:
+        cart = create_cart(customer_id, restaurant_id)
+    except RestaurantNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
     if cart is None:
         raise HTTPException(status_code=404, detail="Customer not found or inactive")
     return cart
@@ -185,14 +191,17 @@ async def create_customer_cart(
     response_model=Cart,
     summary="Retrieve a customer's cart",
     description="Returns the customer's cart for the specified restaurant, including calculated totals.",
-    responses={404: {"description": "Customer not found or inactive"}},
+    responses={404: {"description": "Customer not found or inactive, or restaurant not found"}},
 )
 async def get_customer_cart_route(
     customer_id: int,
     restaurant_id: int,
     customer=Depends(require_customer_ownership)
 ):
-    cart = get_customer_cart(customer_id, restaurant_id)
+    try:
+        cart = get_customer_cart(customer_id, restaurant_id)
+    except RestaurantNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
     if cart is None:
         raise HTTPException(status_code=404, detail="Customer not found or inactive")
     return cart
@@ -460,6 +469,38 @@ def _run_delivery_operation(operation, order_id: int, current_user: dict, *args)
     except OSError as error:
         logger.exception("Delivery operation failed for order %s", order_id)
         raise HTTPException(status_code=500, detail="Unable to access delivery data.") from error
+
+
+@app.get("/deliveries", response_model=list[DeliveryOrderSummary], tags=["Delivery"])
+def list_delivery_orders(
+    order_id: int | None = None,
+    current_user=Depends(require_role("restaurant-owner", "admin"))
+):
+    if order_id is not None:
+        order = order_repository.get_order(order_id)
+        if order is None:
+            raise HTTPException(status_code=404, detail="Order not found")
+
+        if (
+            current_user["role"] == "restaurant-owner"
+            and order["restaurant_id"] != current_user["restaurant_id"]
+        ):
+            raise HTTPException(status_code=403, detail="You cannot access another restaurant's delivery")
+
+        return [order]
+
+    orders = order_repository.read_orders_file()
+
+    if current_user["role"] == "restaurant-owner":
+        orders = [
+            order for order in orders
+            if order["restaurant_id"] == current_user["restaurant_id"]
+        ]
+
+    return [
+        order for order in orders
+        if order["status"] == "ready" or order.get("delivery") is not None
+    ]
 
 
 @app.post("/orders/{order_id}/delivery", response_model=Delivery, status_code=201, tags=["Delivery"])

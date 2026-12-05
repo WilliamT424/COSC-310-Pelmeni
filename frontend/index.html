@@ -11,11 +11,13 @@
     <h1>Pelmeni</h1>
     <nav>
       <a href="#/">Restaurants</a>
-      <a href="#/new">Add restaurant</a>
-      <a id="user-link" href="#/users">Users</a>
-      <a id="login-link" href="#/login">Login</a>
-     <a href="#/users" id="account-link" hidden>My Account</a>
-     <a href="#/orders" id="orders-link">My Orders</a>
+      <a href="#/new" id="add-restaurant-link" hidden>Add restaurant</a>
+      <a id="customer-link" href="#/customers">Create account</a>
+      <a id="login-link" href="#/login">Sign in</a>
+     <a href="#/account" id="account-link" hidden>My Account</a>
+     <a href="#/orders" id="orders-link" hidden>My Orders</a>
+     <a href="#/delivery" id="delivery-link" hidden>Deliveries</a>
+     <a href="#/reports" id="reports-link" hidden>Reports</a>
     <button type="button" id="logout-button" hidden>
      Logout
     </button>
@@ -23,6 +25,8 @@
   </header>
   <main id="view"></main>
   <script src="/ui/auth.js"></script>
+  <script src="/ui/reporting.js"></script>
+  <script src="/ui/delivery.js"></script>
   <script src="/ui/app.js"></script>
 </body>
 </html>

@@ -216,6 +216,18 @@ def test_totals_are_rounded_to_cents(api):
     assert api.post(CHECKOUT).json()["total"] == 0.3
 
 
+def test_cart_and_checkout_follow_a_menu_price_change(api):
+    add_to_cart(api, quantity=1)
+    edit_item(api, BURGER, price=20.0, name="Renamed Burger")
+
+    for cart in (api.get(f"{CART}{CART_QUERY}").json(), api.post(f"{CART}{CART_QUERY}").json(),
+                 add_to_cart(api, quantity=1).json()):
+        assert (cart["items"][0]["name"], cart["items"][0]["price"]) == ("Renamed Burger", 20.0)
+        assert cart["total"] == 20.0 * cart["items"][0]["quantity"]
+
+    assert api.post(CHECKOUT).json()["total"] == 40.0
+
+
 def test_checkout_ignores_a_tampered_cart_price(api, data_files):
     add_to_cart(api, quantity=2)
     carts = read(data_files["carts"])
@@ -306,19 +318,19 @@ def test_order_and_delivery_stay_consistent_from_checkout_to_completion(api, dat
     make_ready(api, order["orderId"], manager_headers)
     assert_states(data_files, "ready", None)
 
-    assert api.post(path).status_code == 201
+    assert api.post(path, headers=manager_headers).status_code == 201
     assert_states(data_files, "ready", "pending")
 
-    assert api.patch(f"{path}/driver", json={"driver_id": 12}).status_code == 200
+    assert api.patch(f"{path}/driver", headers=manager_headers, json={"driver_id": 12}).status_code == 200
     assert_states(data_files, "ready", "assigned")
 
-    assert api.patch(f"{path}/driver", json={"driver_id": 13}).status_code == 200
-    assert api.get(path).json()["driver_id"] == 13
+    assert api.patch(f"{path}/driver", headers=manager_headers, json={"driver_id": 13}).status_code == 200
+    assert api.get(path, headers=manager_headers).json()["driver_id"] == 13
 
-    assert api.patch(f"{path}/status", json={"status": "out_for_delivery"}).status_code == 200
+    assert api.patch(f"{path}/status", headers=manager_headers, json={"status": "out_for_delivery"}).status_code == 200
     assert_states(data_files, "out_for_delivery", "out_for_delivery")
 
-    assert api.post(f"{path}/complete").status_code == 200
+    assert api.post(f"{path}/complete", headers=manager_headers).status_code == 200
     assert_states(data_files, "delivered", "delivered")
 
     saved = read(data_files["orders"])[0]
@@ -332,7 +344,7 @@ def test_order_and_delivery_stay_consistent_from_checkout_to_completion(api, dat
 def test_delivery_can_only_be_created_for_a_ready_order(api, data_files, manager_headers, status):
     order_id = put_order_in_status(api, data_files, status, manager_headers)
 
-    assert api.post(f"/orders/{order_id}/delivery").status_code == 409
+    assert api.post(f"/orders/{order_id}/delivery", headers=manager_headers).status_code == 409
     assert "delivery" not in read(data_files["orders"])[0]
 
 
@@ -344,10 +356,10 @@ def test_delivery_steps_cannot_be_skipped(api, data_files, manager_headers, meth
     order = place_order(api)
     make_ready(api, order["orderId"], manager_headers)
     path = f"/orders/{order['orderId']}/delivery"
-    assert api.post(path).status_code == 201
+    assert api.post(path, headers=manager_headers).status_code == 201
     before = read(data_files["orders"])
 
-    assert api.request(method, path + suffix, json=body).status_code == 409
+    assert api.request(method, path + suffix, headers=manager_headers, json=body).status_code == 409
     assert read(data_files["orders"]) == before
 
 
@@ -356,10 +368,10 @@ def test_failed_delivery_save_leaves_order_and_delivery_in_step(api, data_files,
     order = place_order(api)
     make_ready(api, order["orderId"], manager_headers)
     path = f"/orders/{order['orderId']}/delivery"
-    api.post(path)
-    api.patch(f"{path}/driver", json={"driver_id": 12})
+    api.post(path, headers=manager_headers)
+    api.patch(f"{path}/driver", headers=manager_headers, json={"driver_id": 12})
     if failing_step == "complete":
-        api.patch(f"{path}/status", json={"status": "out_for_delivery"})
+        api.patch(f"{path}/status", headers=manager_headers, json={"status": "out_for_delivery"})
     before = read(data_files["orders"])
 
     def fail_save(orders):
@@ -368,9 +380,9 @@ def test_failed_delivery_save_leaves_order_and_delivery_in_step(api, data_files,
     monkeypatch.setattr(order_repository, "write_orders_file", fail_save)
 
     if failing_step == "dispatch":
-        response = api.patch(f"{path}/status", json={"status": "out_for_delivery"})
+        response = api.patch(f"{path}/status", headers=manager_headers, json={"status": "out_for_delivery"})
     else:
-        response = api.post(f"{path}/complete")
+        response = api.post(f"{path}/complete", headers=manager_headers)
 
     assert response.status_code == 500
     assert read(data_files["orders"]) == before
