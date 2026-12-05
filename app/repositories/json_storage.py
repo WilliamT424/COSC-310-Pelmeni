@@ -4,7 +4,10 @@ import tempfile
 from pathlib import Path
 from threading import RLock
 
-DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
+DATA_DIR = Path(os.getenv(
+    "DATA_DIR",
+    Path(__file__).resolve().parent.parent.parent / "data"
+))
 
 
 class CorruptDataError(OSError):

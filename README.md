@@ -345,3 +345,47 @@ The application uses JSON files instead of database transactions. The following 
 | Customer, restaurant, menu and menu item IDs | References; current details may have changed |
 | Driver ID | Reference stored with the delivery |
 | Order and delivery status | Current state, updated as the order progresses |
+
+## M3 Docker Release
+
+### Requirements
+- Docker Desktop installed and running.
+- Docker Compose available.
+
+### Start the released application
+
+Run these commands from the repository root:
+
+```powershell
+docker load -i .\docs\milestone3\backend-m3.tar
+docker load -i .\docs\milestone3\frontend-m3.tar
+docker compose -f .\docs\milestone3\docker-compose.yml up --no-build -d
+```
+
+### Application URLs
+
+- Frontend: http://localhost:8080/ui/
+- Backend API: http://localhost:8000
+- API documentation: http://localhost:8000/docs
+
+### Demo credentials
+
+All accounts use password `Pelmeni123!`.
+
+| Role | Email |
+|---|---|
+| Customer | `emily.johnson@gmail.com` |
+| Zakura owner | `owner.zakura@pelmeni.test` |
+| Marani owner | `owner.marani@pelmeni.test` |
+| Admin | `admin@pelmeni.test` |
+
+These credentials and the JWT key are for local assessment demonstrations only.
+
+### Stop the application
+
+```powershell
+docker compose -f .\docs\milestone3\docker-compose.yml down
+```
+
+Application data is stored in `docs/milestone3/data/` and mounted into the backend at `/data`.
+

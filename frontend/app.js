@@ -241,12 +241,48 @@ function itemCard(restaurantId, menuId, item) {
 
     card.append(addButton);
   }
+  
+
+if (canManageRestaurant(restaurantId)) {
   const editForm = itemForm(item, async data => {
-    await api(`/restaurants/${restaurantId}/menus/${menuId}/items/${item.id}`, jsonRequest("PATCH", data));
-    detailView(restaurantId);
+    await api(
+      `/restaurants/${restaurantId}/menus/${menuId}/items/${item.id}`,
+      jsonRequest("PATCH", data)
+    );
+    await detailView(restaurantId);
   });
-  if (canManageRestaurant(restaurantId)) card.append(el("details", {}, el("summary", {}, "Edit"), editForm));
-  return card;
+  card.append(
+    el("details", {}, el("summary", {}, "Edit"), editForm)
+  );
+
+  const deleteButton = el("button", {
+    type: "button",
+    className: "secondary",
+  }, "Delete item");
+
+  deleteButton.addEventListener("click", async () => {
+    if (!confirm(`Delete "${item.name}" from this menu?`)) return;
+
+    deleteButton.disabled = true;
+
+    try {
+      await api(
+        `/restaurants/${restaurantId}/menus/${menuId}/items/${item.id}`,
+        { method: "DELETE" }
+      );
+
+      await detailView(restaurantId);
+    } catch (err) {
+      alert(err.message);
+      deleteButton.disabled = false;
+    }
+  });
+
+  card.append(deleteButton);
+}
+
+return card;
+
 }
 
 // Shared add/edit form for a menu item; onSave(data) may throw, which is shown inline

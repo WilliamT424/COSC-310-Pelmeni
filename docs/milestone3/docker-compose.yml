@@ -1,0 +1,26 @@
+services:
+  backend:
+    image: milestone3-backend:latest
+    build:
+      context: ../..
+      dockerfile: docs/milestone3/backend.Dockerfile
+    container_name: pelmeni-backend
+    env_file:
+      - .env.example
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - ./data:/data
+    ports:
+      - "8000:8000"
+
+  frontend:
+    image: milestone3-frontend:latest
+    build:
+      context: ../..
+      dockerfile: docs/milestone3/frontend.Dockerfile
+    container_name: pelmeni-frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
