@@ -5,7 +5,7 @@ customer-role user's ID and snapshot item details and delivery address at
 checkout, so later catalog or profile changes cannot rewrite that history.
 """
 
-from itertools import count
+
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,7 +18,7 @@ from app.schemas.user import Address, Customer
 import app.services.order_services as order_services
 from app.dependencies.dependencies import get_current_user
 
-_CUSTOMER_IDS = count(600)
+
 
 
 @pytest.fixture
@@ -37,7 +37,7 @@ def sample_menu_catalog(sample_menus):
 @pytest.fixture
 def sample_user():
     return Customer(
-        userId=next(_CUSTOMER_IDS),
+        userId=600,
         name="Order Test Customer",
         email="order-test@example.com",
         deliveryAddress=Address(
@@ -67,7 +67,7 @@ def sample_orders():
         {
             "orderId": 1,
             "customerId": 600,
-            "restaurant_id": 1,
+            "restaurant_id": 101,
             "restaurant_name": "Zakura",
             "deliveryAddress": {
                 "street": "100 Sample Street",
@@ -134,14 +134,47 @@ def client(
 
     app.dependency_overrides.pop(get_current_user, None)
 
+@pytest.fixture
+def admin_client(client):
+    app.dependency_overrides[get_current_user] = lambda: {
+        "userId": 1,
+        "role": "admin",
+        "status": True,
+    }
+    yield client
+    app.dependency_overrides.pop(get_current_user, None)
+
+@pytest.fixture
+def restaurant_owner_client(client):
+    app.dependency_overrides[get_current_user] = lambda: {
+        "userId": 2,
+        "role": "restaurant-owner",
+        "restaurant_id": 101,
+        "status": True,
+    }
+    yield client
+    app.dependency_overrides.pop(get_current_user, None)
+
+
+@pytest.fixture
+def other_restaurant_owner_client(client):
+    app.dependency_overrides[get_current_user] = lambda: {
+        "userId": 3,
+        "role": "restaurant-owner",
+        "restaurant_id": 102,
+        "status": True,
+    }
+    yield client
+    app.dependency_overrides.pop(get_current_user, None)
+
 
 def test_retrieving_unknown_order_returns_404(client):
     response = client.get("/orders/999999")
 
     assert response.status_code == 404
 
-def test_updating_order_status(client):
-    response = client.patch("/orders/1/status?new_status=confirmed")
+def test_updating_order_status(admin_client):
+    response = admin_client.patch("/orders/1/status?new_status=confirmed")
 
     assert response.status_code == 200
     assert response.json()["status"] == "confirmed"
@@ -153,20 +186,20 @@ def test_cancelling_pending_order(client):
     assert response.json()["status"] == "cancelled"
     assert response.json()["orderId"] == 1
 
-def test_cancelling_preparing_order_returns_409(client):
-    client.patch("/orders/1/status?new_status=confirmed")
-    client.patch("/orders/1/status?new_status=preparing")
+def test_cancelling_preparing_order_returns_409(admin_client):
+    admin_client.patch("/orders/1/status?new_status=confirmed")
+    admin_client.patch("/orders/1/status?new_status=preparing")
 
-    response = client.patch("/orders/1/status?new_status=cancelled")
+    response = admin_client.patch("/orders/1/status?new_status=cancelled")
 
     assert response.status_code == 409
     assert response.json()["detail"] == "Cannot transition order from 'preparing' to 'cancelled'"
 
 
-def test_invalid_order_status_transition_returns_409(client):
-    client.patch("/orders/1/status?new_status=confirmed")
+def test_invalid_order_status_transition_returns_409(admin_client):
+    admin_client.patch("/orders/1/status?new_status=confirmed")
 
-    response = client.patch("/orders/1/status?new_status=delivered")
+    response = admin_client.patch("/orders/1/status?new_status=delivered")
 
     assert response.status_code == 409
     assert response.json()["detail"] == "Cannot transition order from 'confirmed' to 'delivered'"
@@ -197,3 +230,16 @@ def test_delivered_order_remains_retrievable(client, sample_orders):
     assert response.json()["status"] == "delivered"
     assert response.json()["orderId"] == 1
     assert response.json()["customerId"] == 600
+
+def test_restaurant_owner_can_update_own_restaurant_order(restaurant_owner_client):
+    response = restaurant_owner_client.patch("/orders/1/status?new_status=confirmed")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "confirmed"
+
+
+def test_restaurant_owner_cannot_update_another_restaurant_order(other_restaurant_owner_client):
+    response = other_restaurant_owner_client.patch("/orders/1/status?new_status=confirmed")
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "You cannot update another restaurant's order"

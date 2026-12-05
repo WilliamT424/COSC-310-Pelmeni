@@ -102,5 +102,8 @@ def test_every_write_route_requires_authentication(auth_client, method, path):
     assert send(auth_client, method, concrete_path, {}).status_code == 401, f"{method} {path} is not protected"
 
 def test_write_route_discovery_finds_all_known_operations():
-    customer_routes = {("PATCH", "/customers/{customer_id}"), ("PATCH", "/customers/{customer_id}/deactivate")}
+    customer_routes = {
+    ("PATCH", "/users/{user_id}"),
+    ("POST", "/users/{user_id}/deactivate"),
+    }
     assert KNOWN_UNPROTECTED | customer_routes <= set(_write_routes())

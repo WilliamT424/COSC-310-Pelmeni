@@ -9,7 +9,7 @@ from auth_support import CASEY_ID
 @pytest.fixture
 def client(auth_client, isolated_users, tmp_path, monkeypatch):
     customers = json.loads(isolated_users.read_text())
-    customer = next(customer for customer in customers if customer["customerId"] == CASEY_ID)
+    customer = next(customer for customer in customers if customer["userId"] == CASEY_ID)
     order = {
         "orderId": 1,
         "customerId": CASEY_ID,
@@ -29,8 +29,8 @@ def client(auth_client, isolated_users, tmp_path, monkeypatch):
     return auth_client
 
 
-def test_delivery_lifecycle(client, customer_headers):
-    client.headers.update(customer_headers)
+def test_delivery_lifecycle(client, manager_headers):
+    client.headers.update(manager_headers)
     delivery = "/orders/1/delivery"
     assert client.get(delivery).status_code == 404
     assert client.post(delivery).status_code == 409
@@ -59,15 +59,22 @@ def test_delivery_lifecycle(client, customer_headers):
     assert response.json()["orderId"] == 1
     assert response.json()["customerId"] == CASEY_ID
 
-
-def test_delivery_routes_hide_other_customers_orders(client, manager_headers):
+def test_restaurant_owner_cannot_manage_another_restaurants_delivery(
+    client, manager_headers, tmp_path
+):
     client.headers.update(manager_headers)
+
+    orders_file = tmp_path / "orders.json"
+    orders = json.loads(orders_file.read_text())
+    orders[0]["restaurant_id"] = 102
+    orders_file.write_text(json.dumps(orders))
+
     path = "/orders/1/delivery"
-    assert client.get(path).status_code == 404
-    assert client.post(path).status_code == 404
-    assert client.patch(f"{path}/driver", json={"driver_id": 12}).status_code == 404
-    assert client.patch(f"{path}/status", json={"status": "out_for_delivery"}).status_code == 404
-    assert client.post(f"{path}/complete").status_code == 404
+    assert client.get(path).status_code == 403
+    assert client.post(path).status_code == 403
+    assert client.patch(f"{path}/driver", json={"driver_id": 12}).status_code == 403
+    assert client.patch(f"{path}/status", json={"status": "out_for_delivery"}).status_code == 403
+    assert client.post(f"{path}/complete").status_code == 403
 
 
 def test_delivery_routes_require_authentication(auth_client):
@@ -78,9 +85,8 @@ def test_delivery_routes_require_authentication(auth_client):
     assert auth_client.patch(f"{path}/status", json={"status": "out_for_delivery"}).status_code == 401
     assert auth_client.post(f"{path}/complete").status_code == 401
 
-
-def test_delivery_creation_failure_preserves_order_file(client, customer_headers, tmp_path, monkeypatch):
-    client.headers.update(customer_headers)
+def test_delivery_creation_failure_preserves_order_file(client, manager_headers, tmp_path, monkeypatch):
+    client.headers.update(manager_headers)
 
     for status in ("confirmed", "preparing", "ready"):
         response = client.patch(f"/orders/1/status?new_status={status}")
@@ -97,6 +103,6 @@ def test_delivery_creation_failure_preserves_order_file(client, customer_headers
     response = client.post("/orders/1/delivery")
 
     assert response.status_code == 500
-    assert response.json()["detail"] == "Unable to save the delivery update."
+    assert response.json()["detail"] == "Unable to access delivery data."
     assert json.loads(orders_file.read_text()) == original_orders
     assert "delivery" not in json.loads(orders_file.read_text())[0]
