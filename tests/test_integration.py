@@ -25,7 +25,7 @@ from test_critical_workflows import (
 )
 
 
-def test_reports_reflect_orders_made_through_the_real_workflow(api):
+def test_reports_reflect_orders_made_through_the_real_workflow(api, manager_headers):
     delivered = place_order(api, quantity=2)
     cart = api.get(f"{CART}{CART_QUERY}")
     assert cart.status_code == 200
@@ -35,12 +35,12 @@ def test_reports_reflect_orders_made_through_the_real_workflow(api):
     assert set_status(api, cancelled["orderId"], "cancelled").status_code == 200
     make_ready(api, delivered["orderId"])
     path = f"/orders/{delivered['orderId']}/delivery"
-    assert api.post(path).status_code == 201
-    assert api.patch(f"{path}/driver", json={"driver_id": 12}).status_code == 200
-    assert api.patch(f"{path}/status", json={"status": "out_for_delivery"}).status_code == 200
+    assert api.post(path, headers=manager_headers).status_code == 201
+    assert api.patch(f"{path}/driver", headers=manager_headers, json={"driver_id": 12}).status_code == 200
+    assert api.patch(f"{path}/status", headers=manager_headers, json={"status": "out_for_delivery"}).status_code == 200
     assert api.get("/reports/revenue-by-restaurant").json()["revenue_by_restaurant"] == []
 
-    assert api.post(f"{path}/complete").status_code == 200
+    assert api.post(f"{path}/complete", headers=manager_headers).status_code == 200
 
     saved_order = api.get(f"/orders/{delivered['orderId']}")
     assert saved_order.status_code == 200

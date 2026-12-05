@@ -31,7 +31,6 @@ def _hashed_password():
     return hash_password(PASSWORD)
 
 def _customer(customer_id, name, email, active=True, with_password=True):
-    #Same shape as data/customers.json (the backend has no role field yet)
     customer = {
         "customerId": customer_id,
         "name": name,
@@ -49,7 +48,7 @@ def _customer(customer_id, name, email, active=True, with_password=True):
 def sample_customers():
     return [
         _customer(CASEY_ID, "Casey Customer", CASEY_EMAIL),
-        _customer(MORGAN_ID, "Morgan Manager", MORGAN_EMAIL),
+        {**_customer(MORGAN_ID, "Morgan Manager", MORGAN_EMAIL), "role": MANAGER},
         _customer(INACTIVE_ID, "Ian Inactive", INACTIVE_EMAIL, active=False),
         _customer(NO_PASSWORD_ID, "Nora NoPassword", NO_PASSWORD_EMAIL, with_password=False),
     ]

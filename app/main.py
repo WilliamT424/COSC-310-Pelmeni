@@ -11,14 +11,15 @@ from app.schemas.restaurant import Restaurant, RestaurantCreate, RestaurantUpdat
 from app.schemas.customer import Customer, CustomerCreate, CustomerUpdate
 from app.services.customer_services import deactivate_customer, register_new_customer, retrieve_customer, update_customer, DuplicateEmail
 from app.services.auth_services import authenticate_user, create_access_token
-from app.dependencies.dependencies import get_current_user, require_customer_ownership
+from app.dependencies.dependencies import get_current_user, get_user_role, require_customer_ownership, require_manager
 from app.schemas.auth import LoginRequest, Token
 from app.schemas.cart import Cart, CartItemCreate, CartItemUpdate
 from app.schemas.order import Order, OrdersResponse
 from app.services.cart_services import create_cart, get_customer_cart, add_item_to_cart, update_cart_item, remove_cart_item, clear_cart, RestaurantNotFound
 from fastapi import Depends
-from app.schemas.delivery import Delivery, DeliveryProgress, DriverAssignment
+from app.schemas.delivery import Delivery, DeliveryOrderSummary, DeliveryProgress, DriverAssignment
 from app.services import delivery_services
+from app.repositories import order_repository
 from app.services.reporting_services import get_most_ordered_items, get_order_counts_by_status, get_revenue_by_restaurant
 from app.schemas.reporting import MostOrderedItemsReport, OrderStatusReport, RevenueReport
 
@@ -367,7 +368,8 @@ def get_my_account(customer=Depends(get_current_user)):
     return {
         "customerId": customer["customerId"],
         "name": customer["name"],
-        "email": customer["email"]
+        "email": customer["email"],
+        "role": get_user_role(customer),
     }
 
 @app.get(
@@ -421,9 +423,9 @@ async def update_order_status_route(order_id: int, new_status: str, current_user
     except OSError as error:
         raise HTTPException(status_code=500, detail="Unable to save the order update.") from error
 
-def _run_delivery_operation(operation, order_id: int, customer: dict, *args):
+def _run_delivery_operation(operation, order_id: int, owner_id: int | None, *args):
     try:
-        return operation(order_id, customer["customerId"], *args)
+        return operation(order_id, owner_id, *args)
     except delivery_services.DeliveryNotFound as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except delivery_services.InvalidDeliveryTransition as error:
@@ -432,29 +434,43 @@ def _run_delivery_operation(operation, order_id: int, customer: dict, *args):
         raise HTTPException(status_code=500, detail="Unable to save the delivery update.") from error
 
 
+@app.get("/deliveries", response_model=list[DeliveryOrderSummary], tags=["Delivery"])
+def list_delivery_orders(order_id: int | None = None, manager=Depends(require_manager)):
+    if order_id is not None:
+        order = order_repository.get_order(order_id)
+        if order is None:
+            raise HTTPException(status_code=404, detail="Order not found")
+        return [order]
+    return [
+        order for order in order_repository.read_orders_file()
+        if order["status"] == "ready" or order.get("delivery") is not None
+    ]
+
+
 @app.post("/orders/{order_id}/delivery", response_model=Delivery, status_code=201, tags=["Delivery"])
-def create_delivery_route(order_id: int, customer=Depends(get_current_user)):
-    return _run_delivery_operation(delivery_services.create_delivery, order_id, customer)
+def create_delivery_route(order_id: int, manager=Depends(require_manager)):
+    return _run_delivery_operation(delivery_services.create_delivery, order_id, None)
 
 
 @app.get("/orders/{order_id}/delivery", response_model=Delivery, tags=["Delivery"])
 def retrieve_delivery_route(order_id: int, customer=Depends(get_current_user)):
-    return _run_delivery_operation(delivery_services.retrieve_delivery, order_id, customer)
+    owner_id = None if get_user_role(customer) == "manager" else customer["customerId"]
+    return _run_delivery_operation(delivery_services.retrieve_delivery, order_id, owner_id)
 
 
 @app.patch("/orders/{order_id}/delivery/driver", response_model=Delivery, tags=["Delivery"])
-def assign_driver_route(order_id: int, assignment: DriverAssignment, customer=Depends(get_current_user)):
-    return _run_delivery_operation(delivery_services.assign_driver, order_id, customer, assignment.driver_id)
+def assign_driver_route(order_id: int, assignment: DriverAssignment, manager=Depends(require_manager)):
+    return _run_delivery_operation(delivery_services.assign_driver, order_id, None, assignment.driver_id)
 
 
 @app.patch("/orders/{order_id}/delivery/status", response_model=Delivery, tags=["Delivery"])
-def update_delivery_progress_route(order_id: int, progress: DeliveryProgress, customer=Depends(get_current_user)):
-    return _run_delivery_operation(delivery_services.update_delivery_progress, order_id, customer, progress.status)
+def update_delivery_progress_route(order_id: int, progress: DeliveryProgress, manager=Depends(require_manager)):
+    return _run_delivery_operation(delivery_services.update_delivery_progress, order_id, None, progress.status)
 
 
 @app.post("/orders/{order_id}/delivery/complete", response_model=Delivery, tags=["Delivery"])
-def complete_delivery_route(order_id: int, customer=Depends(get_current_user)):
-    return _run_delivery_operation(delivery_services.complete_delivery, order_id, customer)
+def complete_delivery_route(order_id: int, manager=Depends(require_manager)):
+    return _run_delivery_operation(delivery_services.complete_delivery, order_id, None)
 
 @app.get(
     "/reports/revenue-by-restaurant",
