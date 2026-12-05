@@ -63,6 +63,33 @@ def test_delivery_lifecycle(client, customer_headers, admin_headers):
     assert response.json()["orderId"] == 1
     assert response.json()["customerId"] == CASEY_ID
 
+def test_restaurant_owner_cannot_manage_another_restaurants_delivery(
+    client, manager_headers, tmp_path
+):
+    client.headers.update(manager_headers)
+
+    orders_file = tmp_path / "orders.json"
+    orders = json.loads(orders_file.read_text())
+    orders[0]["restaurant_id"] = 102
+    orders_file.write_text(json.dumps(orders))
+
+
+def test_restaurant_owner_cannot_manage_another_restaurants_delivery(
+    client, manager_headers, tmp_path
+):
+    orders_file = tmp_path / "orders.json"
+    orders = json.loads(orders_file.read_text())
+    orders[0]["restaurant_id"] = 102
+    orders_file.write_text(json.dumps(orders))
+
+    path = "/orders/1/delivery"
+
+    assert client.get(path, headers=manager_headers).status_code == 403
+    assert client.post(path, headers=manager_headers).status_code == 403
+    assert client.patch(f"{path}/driver", json={"driver_id": 12}, headers=manager_headers).status_code == 403
+    assert client.patch(f"{path}/status", json={"status": "out_for_delivery"}, headers=manager_headers).status_code == 403
+    assert client.post(f"{path}/complete", headers=manager_headers).status_code == 403
+
 
 def test_delivery_routes_hide_other_customers_orders(client, other_customer_headers):
     path = "/orders/1/delivery"
@@ -101,6 +128,6 @@ def test_delivery_creation_failure_preserves_order_file(client, admin_headers, t
     response = client.post("/orders/1/delivery", headers=admin_headers)
 
     assert response.status_code == 500
-    assert response.json()["detail"] == "Unable to save the delivery update."
+    assert response.json()["detail"] == "Unable to access delivery data."
     assert json.loads(orders_file.read_text()) == original_orders
     assert "delivery" not in json.loads(orders_file.read_text())[0]

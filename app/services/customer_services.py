@@ -1,6 +1,5 @@
 from app.schemas.user import Address, Customer, UserCreate
 
-
 def create_customer(user_id: int, data: UserCreate, status: bool = True) -> Customer:
     return Customer(
         userId=user_id,

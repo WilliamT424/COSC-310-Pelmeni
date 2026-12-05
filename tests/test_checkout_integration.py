@@ -112,6 +112,6 @@ def test_checkout_persistence_failure_returns_500_and_preserves_cart(casey, cust
     response = casey.post(CHECKOUT, headers=customer_headers)
 
     assert response.status_code == 500
-    assert response.json()["detail"] == "Unable to save the order. Your cart has not been cleared."
+    assert response.json()["detail"] == "Unable to complete checkout. Your cart has not been cleared."
     assert json.loads(orders_file.read_text()) == []
     assert len(json.loads(carts_file.read_text())[0]["items"]) == 1

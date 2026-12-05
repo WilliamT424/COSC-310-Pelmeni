@@ -1,5 +1,6 @@
 from typing import Annotated, Optional
 from pathlib import Path
+import logging
 from fastapi.staticfiles import StaticFiles
 from fastapi import FastAPI, status, HTTPException, Query, Path as APIPath
 from app.services.order_services import retrieve_order, retrieve_customer_orders, update_order_status, OrderNotFound, InvalidOrderTransition
@@ -14,7 +15,7 @@ from app.services.auth_services import authenticate_user, create_access_token
 from app.dependencies.dependencies import check_order_access, get_current_user, require_customer_ownership, require_role, require_user_access, require_restaurant_ownership, require_order_access, require_order_management, require_order_status_access, require_customer_history_access
 from app.schemas.auth import LoginRequest, Token
 from app.schemas.cart import Cart, CartItemCreate, CartItemUpdate
-from app.schemas.order import Order, OrdersResponse
+from app.schemas.order import Order, OrdersResponse, OrderStatus
 from app.services.cart_services import create_cart, get_customer_cart, add_item_to_cart, update_cart_item, remove_cart_item, clear_cart, RestaurantNotFound
 from fastapi import Depends
 from app.schemas.delivery import Delivery, DeliveryOrderSummary, DeliveryProgress, DriverAssignment
@@ -22,7 +23,7 @@ from app.services import delivery_services
 from app.repositories import order_repository
 from app.services.reporting_services import get_most_ordered_items, get_order_counts_by_status, get_revenue_by_restaurant
 from app.schemas.reporting import MostOrderedItemsReport, OrderStatusReport, RevenueReport
-
+logger = logging.getLogger(__name__)
 app = FastAPI()
 
 @app.get("/")
@@ -348,8 +349,10 @@ async def update_item_in_menu(restaurant_id: int, menu_id: int, item_id: int, up
     description="Validates the customer's cart for the restaurant against current restaurant and menu data, recalculates prices "
                 "and the total, saves an order, and only then clears the cart. Nothing is saved if validation fails.",
     responses={404: {"description": "Customer not found or inactive, or the customer has no cart for this restaurant"},
-               409: {"description": "Cart cannot be checked out (empty, invalid quantity, restaurant or item missing, item unavailable)"}},
+               409: {"description": "Cart cannot be checked out (empty, invalid quantity, restaurant or item missing, item unavailable)"},
+               500: {"description": "Persistence or file access failure"}},
 )
+
 async def checkout_route(customer_id: int, restaurant_id: int, customer=Depends(require_customer_ownership)):
     try:
         return checkout(customer_id, restaurant_id)
@@ -358,7 +361,8 @@ async def checkout_route(customer_id: int, restaurant_id: int, customer=Depends(
     except CheckoutError as error:
         raise HTTPException(status_code=409, detail=str(error))
     except OSError as error:
-        raise HTTPException(status_code=500, detail="Unable to save the order. Your cart has not been cleared.") from error
+        logger.exception("Checkout failed for customer %s / restaurant %s", customer_id, restaurant_id)
+        raise HTTPException(status_code=500, detail="Unable to complete checkout. Your cart has not been cleared.") from error
 
 @app.post("/auth/login", response_model=Token)
 def login(credentials: LoginRequest):
@@ -425,24 +429,51 @@ async def get_customer_orders_route(customer_id: int, current_user=Depends(requi
 @app.patch("/orders/{order_id}/status", response_model=Order)
 async def update_order_status_route(order_id: int, new_status: str, current_user=Depends(require_order_status_access)):
     try:
+        order = retrieve_order(order_id)
+        if order is None:
+            raise OrderNotFound(f"Order {order_id} not found")
+
+        if current_user["role"] == "customer":
+            if order["customerId"] != current_user["customerId"]:
+                raise HTTPException(status_code=403, detail="You cannot update another customer's order")
+            if new_status != "cancelled":
+                raise HTTPException(status_code=403, detail="Customers may only cancel their own orders")
+        elif current_user["role"] == "restaurant-owner":
+            if order["restaurant_id"] != current_user["restaurant_id"]:
+                raise HTTPException(status_code=403, detail="You cannot update another restaurant's order")
+        elif current_user["role"] != "admin":
+            raise HTTPException(status_code=403, detail="Insufficient permissions")
+
         return update_order_status(order_id, new_status)
     except OrderNotFound as error:
-        raise HTTPException(status_code=404, detail=str(error))
+        raise HTTPException(status_code=404, detail=str(error)) from error
     except InvalidOrderTransition as error:
-        raise HTTPException(status_code=409, detail=str(error))
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except OSError as error:
+        logger.exception("Failed to persist order %s status update", order_id)
         raise HTTPException(status_code=500, detail="Unable to save the order update.") from error
 
 def _run_delivery_operation(operation, order_id: int, order: dict, *args):
     try:
         return operation(order_id, order["customerId"], *args)
-    except delivery_services.DeliveryNotFound as error:
-        raise HTTPException(status_code=404, detail=str(error)) from error
-    except delivery_services.InvalidDeliveryTransition as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-    except OSError as error:
-        raise HTTPException(status_code=500, detail="Unable to save the delivery update.") from error
 
+    except delivery_services.DeliveryNotFound as error:
+        raise HTTPException(
+            status_code=404, detail=str(error)
+        ) from error
+
+    except delivery_services.InvalidDeliveryTransition as error:
+        raise HTTPException(
+            status_code=409, detail=str(error)
+        ) from error
+
+    except OSError as error:
+        logger.exception("Delivery operation failed for order %s", order_id)
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to access delivery data."
+        ) from error
 
 @app.get("/deliveries", response_model=list[DeliveryOrderSummary], tags=["Delivery"])
 def list_delivery_orders(

@@ -7,6 +7,7 @@ from app.services.passwords import hash_password
 LOGIN_PATH = "/auth/login"
 ME_PATH = "/auth/me"
 USER_PATH = "/users/{user_id}"
+CUSTOMER_PATH = "/users/{customer_id}"
 USERS_PATH = "/users"
 
 REGISTER_PATH = "/users"

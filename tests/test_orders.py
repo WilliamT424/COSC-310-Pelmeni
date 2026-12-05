@@ -65,7 +65,7 @@ def sample_orders():
         {
             "orderId": 1,
             "customerId": CUSTOMER_ID,
-            "restaurant_id": 1,
+            "restaurant_id": 101,
             "restaurant_name": "Zakura",
             "deliveryAddress": {
                 "street": "100 Sample Street",
@@ -95,9 +95,11 @@ def client(
     monkeypatch.setattr(
         restaurant_services, "read_json_file", lambda: sample_restaurants
     )
+
     monkeypatch.setattr(
         menu_repositories, "read_menus_file", lambda: sample_menu_catalog
     )
+
     monkeypatch.setattr(
         api_module,
         "get_user",
@@ -110,14 +112,20 @@ def client(
     monkeypatch.setattr(
         order_services, "read_orders_file", lambda: sample_orders
     )
+
     monkeypatch.setattr(
-        order_services, "write_orders_file", lambda orders: sample_orders.__setitem__(slice(None), orders)
+        order_services,
+        "write_orders_file",
+        lambda orders: sample_orders.__setitem__(slice(None), orders),
     )
 
     monkeypatch.setattr(
-        order_services, "get_order", lambda order_id: next(
-            (order for order in sample_orders if order["orderId"] == order_id), None
-        )
+        order_services,
+        "get_order",
+        lambda order_id: next(
+            (order for order in sample_orders if order["orderId"] == order_id),
+            None,
+        ),
     )
 
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {
@@ -136,6 +144,30 @@ def admin_client(client, monkeypatch):
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {
         "userId": 700,
         "role": "admin",
+        "status": True,
+    })
+
+    return client
+
+
+@pytest.fixture
+def restaurant_owner_client(client, monkeypatch):
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {
+        "userId": 2,
+        "role": "restaurant-owner",
+        "restaurant_id": 101,
+        "status": True,
+    })
+
+    return client
+
+
+@pytest.fixture
+def other_restaurant_owner_client(client, monkeypatch):
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {
+        "userId": 3,
+        "role": "restaurant-owner",
+        "restaurant_id": 102,
         "status": True,
     })
 
@@ -164,8 +196,13 @@ def test_cancelling_pending_order(client):
 
 
 def test_cancelling_preparing_order_returns_409(admin_client):
-    assert admin_client.patch("/orders/1/status?new_status=confirmed").status_code == 200
-    assert admin_client.patch("/orders/1/status?new_status=preparing").status_code == 200
+    assert admin_client.patch(
+        "/orders/1/status?new_status=confirmed"
+    ).status_code == 200
+
+    assert admin_client.patch(
+        "/orders/1/status?new_status=preparing"
+    ).status_code == 200
 
     response = admin_client.patch("/orders/1/status?new_status=cancelled")
 
@@ -174,7 +211,9 @@ def test_cancelling_preparing_order_returns_409(admin_client):
 
 
 def test_invalid_order_status_transition_returns_409(admin_client):
-    assert admin_client.patch("/orders/1/status?new_status=confirmed").status_code == 200
+    assert admin_client.patch(
+        "/orders/1/status?new_status=confirmed"
+    ).status_code == 200
 
     response = admin_client.patch("/orders/1/status?new_status=delivered")
 
@@ -183,14 +222,18 @@ def test_invalid_order_status_transition_returns_409(admin_client):
 
 
 def test_updating_unknown_order_status_returns_404(admin_client):
-    response = admin_client.patch("/orders/999999/status?new_status=confirmed")
+    response = admin_client.patch(
+        "/orders/999999/status?new_status=confirmed"
+    )
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Order not found"
 
 
 def test_cancelled_order_remains_retrievable(client):
-    assert client.patch("/orders/1/status?new_status=cancelled").status_code == 200
+    assert client.patch(
+        "/orders/1/status?new_status=cancelled"
+    ).status_code == 200
 
     response = client.get("/orders/1")
 
@@ -209,3 +252,25 @@ def test_delivered_order_remains_retrievable(client, sample_orders):
     assert response.json()["status"] == "delivered"
     assert response.json()["orderId"] == 1
     assert response.json()["customerId"] == CUSTOMER_ID
+
+
+def test_restaurant_owner_can_update_own_restaurant_order(
+    restaurant_owner_client,
+):
+    response = restaurant_owner_client.patch(
+        "/orders/1/status?new_status=confirmed"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "confirmed"
+
+
+def test_restaurant_owner_cannot_update_another_restaurant_order(
+    other_restaurant_owner_client,
+):
+    response = other_restaurant_owner_client.patch(
+        "/orders/1/status?new_status=confirmed"
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Order access is not permitted"

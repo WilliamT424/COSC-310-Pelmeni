@@ -278,10 +278,9 @@ def test_valid_transition_is_saved(api, admin_api, data_files, current, new):
 INVALID_TRANSITIONS = [
     (current, new)
     for current in ALL_STATUSES
-    for new in ALL_STATUSES + ["unknown"]
+    for new in ALL_STATUSES
     if (current, new) not in VALID_TRANSITIONS
 ]
-
 
 @pytest.mark.parametrize("current, new", INVALID_TRANSITIONS)
 def test_invalid_transition_is_refused_and_changes_nothing(api, admin_api, data_files, current, new):

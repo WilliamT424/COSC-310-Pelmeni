@@ -174,6 +174,7 @@ def test_checkout_only_clears_the_selected_restaurant_cart(api, data_files, samp
 
 def test_new_customer_can_order_then_loses_checkout_access_on_deactivation(auth_client, data_files):
     email = "new-customer@example.com"
+
     registration = auth_client.post("/users", json={
         "name": "New Customer",
         "email": email,
@@ -184,28 +185,62 @@ def test_new_customer_can_order_then_loses_checkout_access_on_deactivation(auth_
         "postal_code": "V1Y 2A1",
         "country": "Canada",
     })
+
     assert registration.status_code == 201
     customer = registration.json()
+
     account = USER_PATH.format(user_id=customer["userId"])
     customer_path = f"/customers/{customer['userId']}"
+
     headers = bearer(token_for(auth_client, email))
     checkout_params = {"restaurant_id": RESTAURANT_ID}
-    cart_item = {**checkout_params, "menu_id": 1, "menu_item_id": BURGER, "quantity": 1}
 
-    assert auth_client.post(f"{customer_path}/cart/items", json=cart_item, headers=headers).status_code == 200
-    order = auth_client.post(f"{customer_path}/checkout", params=checkout_params, headers=headers)
+    cart_item = {
+        **checkout_params,
+        "menu_id": 1,
+        "menu_item_id": BURGER,
+        "quantity": 1,
+    }
+
+    assert auth_client.post(
+        f"{customer_path}/cart/items",
+        json=cart_item,
+        headers=headers,
+    ).status_code == 200
+
+    order = auth_client.post(
+        f"{customer_path}/checkout",
+        params=checkout_params,
+        headers=headers,
+    )
+
     assert order.status_code == 201
     assert order.json()["customerId"] == customer["userId"]
     assert order.json()["deliveryAddress"] == customer["deliveryAddress"]
 
-    assert auth_client.post(f"{customer_path}/cart/items", json=cart_item, headers=headers).status_code == 200
+    assert auth_client.post(
+        f"{customer_path}/cart/items",
+        json=cart_item,
+        headers=headers,
+    ).status_code == 200
+
     carts_before = read(data_files["carts"])
-    deactivation = auth_client.post(f"{account}/deactivate", headers=headers)
+
+    deactivation = auth_client.post(
+        f"{account}/deactivate",
+        headers=headers,
+    )
+
     assert deactivation.status_code == 200
     assert deactivation.json()["status"] is False
     assert login(auth_client, email).status_code == 401
 
-    rejected = auth_client.post(f"{customer_path}/checkout", params=checkout_params, headers=headers)
+    rejected = auth_client.post(
+        f"{customer_path}/checkout",
+        params=checkout_params,
+        headers=headers,
+    )
+
     assert rejected.status_code == 401
     assert rejected.json()["detail"] == "Not authenticated"
     assert read(data_files["carts"]) == carts_before

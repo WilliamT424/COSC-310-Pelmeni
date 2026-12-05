@@ -1,6 +1,15 @@
 const view = document.getElementById("view");
 const userTokenKey = "pelmeniUserToken";
 
+let signInDestination = "#/account";
+let registeredEmail = "";
+let signInMessage = "";
+let currentRole = null;
+
+function isManager() {
+  return currentRole === "restaurant-owner" || currentRole === "admin";
+}
+
 // Small helpers -------------------------------------------------------------
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -514,42 +523,9 @@ async function formView(id) {
 }
 
 // Customer registration and account management ------------------------------
-async function userApi(path, options, token = sessionStorage.getItem(userTokenKey)) {
-  const headers = new Headers(options?.headers);
-  headers.set("Authorization", `Bearer ${token}`);
-  try {
-    return await api(path, { ...options, headers });
-  } catch (err) {
-    if (err.status === 401 && sessionStorage.getItem(userTokenKey) === token) {
-      sessionStorage.removeItem(userTokenKey);
-    }
-    throw err;
-  }
-}
-
-function userLoginForm(email) {
+function customerRegistrationForm() {
   const message = el("p", { className: "error", role: "alert" });
-  const form = el("form", { className: "edit" },
-    field("Email", "email", "email", email, { required: true, autocomplete: "username" }),
-    field("Password", "password", "password", "", { required: true, autocomplete: "current-password" }),
-    el("button", { type: "submit" }, "Sign in"),
-    message,
-  );
-  form.addEventListener("submit", async e => {
-    e.preventDefault();
-    try {
-      const session = await api("/auth/login", jsonRequest("POST", Object.fromEntries(new FormData(form))));
-      sessionStorage.setItem(userTokenKey, session.access_token);
-      if (view.contains(form)) await route();
-    } catch (err) {
-      message.textContent = err.message;
-    }
-  });
-  return form;
-}
-
-function userRegistrationForm() {
-  const message = el("p", { className: "error" });
+  const submit = el("button", { type: "submit" }, "Create account");
   const form = el("form", { className: "edit" },
     field("Name", "name", "text", "", { required: true }),
     field("Email", "email", "email", "", { required: true }),
@@ -568,7 +544,10 @@ function userRegistrationForm() {
     message.textContent = "";
     try {
       const saved = await api("/users", jsonRequest("POST", Object.fromEntries(new FormData(form))));
-      if (view.contains(form)) showUserForms("Account created. Sign in to view your profile.", saved.email);
+      if (view.contains(form)) {
+        registeredEmail = saved.email;
+        location.hash = "#/login";
+      }
     } catch (err) {
       message.textContent = err.message;
     } finally {
@@ -616,11 +595,11 @@ function editableUserField(userId, label, key, value, type = "text") {
   editor.addEventListener("submit", async e => {
     e.preventDefault();
     try {
-      await userApi(`/users/${userId}`, jsonRequest("PATCH", { [key]: input.value }));
+      await api(`/users/${userId}`, jsonRequest("PATCH", { [key]: input.value }));
       if (view.contains(editor)) await route();
     } catch (err) {
-    if (err.status === 401 && view.contains(editor)) {
-        showUserForms("Your session expired. Sign in again.");
+      if (err.status === 401 && view.contains(editor)) {
+        redirectToSignIn();
         return;
       }
       message.textContent = err.message;
@@ -630,35 +609,6 @@ function editableUserField(userId, label, key, value, type = "text") {
   return el("div", { className: "account-field" },
     el("span", { className: "account-label" }, `${label}:`), display, editButton, editor,
   );
-}
-
-function showUserForms(message = "", email = "") {
-  view.replaceChildren(
-    el("h2", {}, "User accounts"),
-    ...(message ? [el("p", { role: "status" }, message)] : []),
-    el("h3", {}, "Sign in"), userLoginForm(email),
-    el("h3", {}, "Create an account"), userRegistrationForm(),
-  );
-}
-
-async function userView() {
-  const token = sessionStorage.getItem(userTokenKey);
-  if (!token) {
-    showUserForms();
-    return;
-  }
-  const requestedHash = location.hash;
-  try {
-    const { userId } = await userApi("/auth/me", undefined, token);
-    const user = await userApi(`/users/${userId}`, undefined, token);
-    if (location.hash === requestedHash && sessionStorage.getItem(userTokenKey) === token) {
-      showUser(user);
-    }
-  } catch (err) {
-    if (location.hash !== requestedHash) return;
-    if (err.status !== 401) throw err;
-    if (!sessionStorage.getItem(userTokenKey)) showUserForms("Your session expired. Sign in again.");
-  }
 }
 
 function showUser(user) {
@@ -672,6 +622,7 @@ function showUser(user) {
       el("span", { className: "account-value" }, user.role),
     ),
   );
+
   if (user.role === "customer") {
     profile.append(
       el("h4", {}, "Delivery address"),
@@ -687,6 +638,7 @@ function showUser(user) {
       el("a", { className: "account-value", href: `#/restaurant/${user.restaurant_id}` }, `#${user.restaurant_id}`),
     ));
   }
+
   const statusText = el("p", { className: user.status ? "ok" : "muted" },
     user.status ? "Account active" : "Account deactivated");
   const actions = [];
@@ -694,12 +646,15 @@ function showUser(user) {
     const deactivateButton = el("button", { type: "button" }, "Deactivate account");
     deactivateButton.addEventListener("click", async () => {
       try {
-        await userApi(`/users/${id}/deactivate`, { method: "POST" });
-        sessionStorage.removeItem(userTokenKey);
-        if (view.contains(deactivateButton)) showUserForms("Your account was deactivated.");
+        await api(`/users/${id}/deactivate`, { method: "POST" });
+        if (token === PelmeniAuth.getToken()) PelmeniAuth.logout();
+        if (view.contains(deactivateButton)) {
+          signInMessage = "Your account was deactivated.";
+          location.replace("#/login");
+        }
       } catch (err) {
         if (err.status === 401 && view.contains(deactivateButton)) {
-          showUserForms("Your session expired. Sign in again.");
+          redirectToSignIn();
           return;
         }
         statusText.className = "error";
@@ -710,14 +665,8 @@ function showUser(user) {
     });
     actions.push(deactivateButton);
   }
-  const logoutButton = el("button", { type: "button" }, "Log out");
-  logoutButton.addEventListener("click", () => {
-    sessionStorage.removeItem(userTokenKey);
-    showUserForms();
-  });
-  actions.push(logoutButton);
   view.replaceChildren(
-    el("h2", {}, `User account #${user.userId}`),
+    el("h2", {}, "My Account"),
     statusText,
     profile,
     el("div", { className: "customer-actions" }, ...actions),
@@ -801,100 +750,22 @@ async function accountView() {
     redirectToSignIn();
     return;
   }
- 
- 
-  const container = document.createElement("section");
-  container.className = "auth-card";
- 
- 
-  const loading = document.createElement("p");
-  loading.textContent = "Loading account...";
- 
- 
-  container.appendChild(loading);
-  document.getElementById("view").replaceChildren(container);
- 
- 
+  const message = el("p", { role: "status" }, "Loading your account...");
+  view.replaceChildren(el("h2", {}, "My Account"), message);
   try {
-      const user = await PelmeniAuth.getCurrentUser();
- 
- 
-      // Check whether the user navigated away
-      if (location.hash !== "#/account") {
-          return;
-      }
- 
- 
-      const title = document.createElement("h2");
-      title.textContent = "My Account";
- 
- 
-      const name = document.createElement("p");
-      name.textContent = `Name: ${user.name}`;
- 
- 
-      const email = document.createElement("p");
-      email.textContent = `Email: ${user.email}`;
- 
- 
-      const userId = document.createElement("p");
-      userId.textContent = `User ID: ${user.userId}`;
+    const currentUser = await PelmeniAuth.getCurrentUser();
+    if (!view.contains(message)) return;
 
-      const role = document.createElement("p");
-      role.textContent = `Role: ${user.role}`;
- 
- 
-      const success = document.createElement("p");
-      success.className = "ok";
-      success.textContent = "You are successfully authenticated!";
- 
- 
-      const restaurantsLink = document.createElement("a");
-      restaurantsLink.href = "#/";
-      restaurantsLink.textContent = "Browse restaurants";
-
-      const ordersLink = document.createElement("a");
-      ordersLink.href = "#/orders";
-      ordersLink.textContent = "My Orders";
-      
-
-      const accountLinks = document.createElement("div");
-      accountLinks.className = "account-links";
-      accountLinks.append(restaurantsLink, ordersLink);
- 
- 
-      container.replaceChildren(
-          title,
-          name,
-          email,
-          userId,
-          role,
-          success,
-          accountLinks
-      );
- 
- 
-  } catch (error) {
-      const message = document.createElement("p");
-      message.className = "error";
-      message.textContent = error.message;
- 
- 
-      container.replaceChildren(message);
- 
- 
-      if (!PelmeniAuth.isLoggedIn()) {
-          updateAuthNavigation();
-          location.hash = "#/login";
-      }
+    const user = await api(`/users/${currentUser.userId}`);
+    if (view.contains(message)) showUser(user);
+  } catch (err) {
+    if (!view.contains(message)) return;
+    if (err.status === 401) redirectToSignIn();
+    else showError(err);
   }
- }
- 
- 
- 
- 
- // Logout
- function logoutUser() {
+}
+
+document.getElementById("logout-button").addEventListener("click", () => {
   PelmeniAuth.logout();
   signInDestination = "#/account";
   if (location.hash === "#/") route();
@@ -919,7 +790,7 @@ async function route() {
       try {
         const user = await PelmeniAuth.getCurrentUser();
         if (token !== PelmeniAuth.getToken() || requestedHash !== location.hash) return;
-        currentRole = user.role === "manager" ? "manager" : "customer";
+        currentRole = user.role;
         updateAuthNavigation();
       } catch (err) {
         if (err.status !== 401) throw err;
@@ -937,7 +808,7 @@ async function route() {
     }
     if (parts.length === 0) await listView();
     else if (parts[0] === "new") await formView(null);
-    else if (parts[0] === "users") await userView();
+    else if (parts[0] === "customers") registrationView();
     else if (parts[0] === "restaurant" && parts[2] === "edit") await formView(parts[1]);
     else if (parts[0] === "restaurant") await detailView(parts[1]);
     else if (parts[0] === "login") loginView();

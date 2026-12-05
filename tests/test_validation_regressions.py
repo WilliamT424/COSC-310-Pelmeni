@@ -20,7 +20,7 @@ REGISTRATION = {
 }
 
 ORDER = {
-    "orderId": 1, "customerId": CASEY_ID, "restaurant_id": 101, "restaurant_name": "Test Bistro",
+    "orderId": 1, "customerId": CASEY_ID, "restaurant_id": 202, "restaurant_name": "Test Bistro",
     "deliveryAddress": {
         "street": "1 Test Street", "city": "Kelowna", "province": "BC",
         "postal_code": "V1V 1V1", "country": "Canada",
@@ -75,6 +75,7 @@ def test_cart_requires_an_existing_restaurant(auth_client, customer_headers, dat
 def test_duplicate_email_registration_returns_409(auth_client, isolated_users):
     before = isolated_users.read_text()
 
+    response = auth_client.post("/users", json={**REGISTRATION, "email": CASEY_EMAIL})
     response = auth_client.post("/users", json={**REGISTRATION, "email": CASEY_EMAIL})
 
     assert response.status_code == 409
