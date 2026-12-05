@@ -24,11 +24,15 @@ CASEY_ID, CASEY_EMAIL = 9001, "casey.customer@example.com"
 MORGAN_ID, MORGAN_EMAIL = 9002, "morgan.owner@example.com"
 INACTIVE_ID, INACTIVE_EMAIL = 9003, "ian.inactive@example.com"
 NO_PASSWORD_ID, NO_PASSWORD_EMAIL = 9004, "nora.nopassword@example.com"
+ADMIN_ID, ADMIN_EMAIL = 9005, "alex.admin@example.com"
+OTHER_CUSTOMER_ID, OTHER_CUSTOMER_EMAIL = 9006, "jordan.customer@example.com"
 MISSING_ID = 999999
+
 
 @functools.cache
 def _hashed_password():
     return hash_password(PASSWORD)
+
 
 def _user(user_id, name, email, role="customer", active=True, with_password=True):
     user = {
@@ -50,13 +54,17 @@ def _user(user_id, name, email, role="customer", active=True, with_password=True
         user["restaurant_id"] = 101
     return user
 
+
 def sample_users():
     return [
         _user(CASEY_ID, "Casey Customer", CASEY_EMAIL),
         _user(MORGAN_ID, "Morgan Owner", MORGAN_EMAIL, role=RESTAURANT_OWNER),
         _user(INACTIVE_ID, "Ian Inactive", INACTIVE_EMAIL, active=False),
         _user(NO_PASSWORD_ID, "Nora NoPassword", NO_PASSWORD_EMAIL, role="admin", with_password=False),
+        _user(ADMIN_ID, "Alex Admin", ADMIN_EMAIL, role="admin"),
+        _user(OTHER_CUSTOMER_ID, "Jordan Customer", OTHER_CUSTOMER_EMAIL),
     ]
+
 
 NEW_RESTAURANT = {"name": "Auth Cafe", "rating": 4.2, "cuisine": "Fusion", "deliveryTime": 20}
 NEW_ITEM = {"name": "Soda", "description": "Cold", "price": 2.5, "available": True}
@@ -79,19 +87,24 @@ PUBLIC_READ_PATHS = [
     "/restaurants/101/menus/1/items/1",
 ]
 
+
 def login(client, email, password=PASSWORD):
     return client.post(LOGIN_PATH, json={"email": email, "password": password})
+
 
 def token_for(client, email, password=PASSWORD):
     response = login(client, email, password)
     assert response.status_code == 200
     return response.json()["access_token"]
 
+
 def bearer(token):
     return {"Authorization": f"Bearer {token}"}
 
+
 def send(client, method, path, body=None, headers=None):
     return client.request(method, path, json=body, headers=headers)
+
 
 def tamper(token):
     header, payload, signature = token.split(".")

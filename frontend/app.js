@@ -993,6 +993,7 @@ async function route() {
     else if (parts[0] === "account") await accountView();
     else if (parts[0] === "cart") await cartView(parts[1]);
     else if (parts[0] === "orders") await ordersView();
+    else if (parts[0] === "reports") await reportsView();
     else view.replaceChildren(el("p", {}, "Page not found."));
   } catch (err) {
     showError(err);

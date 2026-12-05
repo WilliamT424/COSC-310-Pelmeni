@@ -5,20 +5,18 @@ customer-role user's ID and snapshot item details and delivery address at
 checkout, so later catalog or profile changes cannot rewrite that history.
 """
 
-from itertools import count
-
 import pytest
 from fastapi.testclient import TestClient
 
-import main as api_module
+import app.main as api_module
 from app.repositories import menu_repositories
 import app.services.restaurant_services as restaurant_services
-from main import app
+from app.main import app
 from app.schemas.user import Address, Customer
 import app.services.order_services as order_services
 from app.dependencies.dependencies import get_current_user
 
-_CUSTOMER_IDS = count(600)
+CUSTOMER_ID = 600
 
 
 @pytest.fixture
@@ -37,7 +35,7 @@ def sample_menu_catalog(sample_menus):
 @pytest.fixture
 def sample_user():
     return Customer(
-        userId=next(_CUSTOMER_IDS),
+        userId=CUSTOMER_ID,
         name="Order Test Customer",
         email="order-test@example.com",
         deliveryAddress=Address(
@@ -66,7 +64,7 @@ def sample_orders():
     return [
         {
             "orderId": 1,
-            "customerId": 600,
+            "customerId": CUSTOMER_ID,
             "restaurant_id": 1,
             "restaurant_name": "Zakura",
             "deliveryAddress": {
@@ -103,10 +101,10 @@ def client(
     monkeypatch.setattr(
         api_module,
         "get_user",
-        lambda customer_id: {
+        lambda user_id: {
             user.userId: user
             for user in (sample_user, second_sample_user)
-        }.get(customer_id),
+        }.get(user_id),
     )
 
     monkeypatch.setattr(
@@ -122,17 +120,26 @@ def client(
         )
     )
 
-    app.dependency_overrides[get_current_user] = lambda: {
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {
         "userId": sample_user.userId,
         "customerId": sample_user.userId,
         "role": "customer",
         "status": True,
-    }
+    })
 
     with TestClient(app) as test_client:
         yield test_client
 
-    app.dependency_overrides.pop(get_current_user, None)
+
+@pytest.fixture
+def admin_client(client, monkeypatch):
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {
+        "userId": 700,
+        "role": "admin",
+        "status": True,
+    })
+
+    return client
 
 
 def test_retrieving_unknown_order_returns_404(client):
@@ -140,11 +147,13 @@ def test_retrieving_unknown_order_returns_404(client):
 
     assert response.status_code == 404
 
-def test_updating_order_status(client):
-    response = client.patch("/orders/1/status?new_status=confirmed")
+
+def test_updating_order_status(admin_client):
+    response = admin_client.patch("/orders/1/status?new_status=confirmed")
 
     assert response.status_code == 200
     assert response.json()["status"] == "confirmed"
+
 
 def test_cancelling_pending_order(client):
     response = client.patch("/orders/1/status?new_status=cancelled")
@@ -153,40 +162,43 @@ def test_cancelling_pending_order(client):
     assert response.json()["status"] == "cancelled"
     assert response.json()["orderId"] == 1
 
-def test_cancelling_preparing_order_returns_409(client):
-    client.patch("/orders/1/status?new_status=confirmed")
-    client.patch("/orders/1/status?new_status=preparing")
 
-    response = client.patch("/orders/1/status?new_status=cancelled")
+def test_cancelling_preparing_order_returns_409(admin_client):
+    assert admin_client.patch("/orders/1/status?new_status=confirmed").status_code == 200
+    assert admin_client.patch("/orders/1/status?new_status=preparing").status_code == 200
+
+    response = admin_client.patch("/orders/1/status?new_status=cancelled")
 
     assert response.status_code == 409
     assert response.json()["detail"] == "Cannot transition order from 'preparing' to 'cancelled'"
 
 
-def test_invalid_order_status_transition_returns_409(client):
-    client.patch("/orders/1/status?new_status=confirmed")
+def test_invalid_order_status_transition_returns_409(admin_client):
+    assert admin_client.patch("/orders/1/status?new_status=confirmed").status_code == 200
 
-    response = client.patch("/orders/1/status?new_status=delivered")
+    response = admin_client.patch("/orders/1/status?new_status=delivered")
 
     assert response.status_code == 409
     assert response.json()["detail"] == "Cannot transition order from 'confirmed' to 'delivered'"
 
 
-def test_updating_unknown_order_status_returns_404(client):
-    response = client.patch("/orders/999999/status?new_status=confirmed")
+def test_updating_unknown_order_status_returns_404(admin_client):
+    response = admin_client.patch("/orders/999999/status?new_status=confirmed")
 
     assert response.status_code == 404
-    assert response.json()["detail"] == "Order 999999 not found"
+    assert response.json()["detail"] == "Order not found"
+
 
 def test_cancelled_order_remains_retrievable(client):
-    client.patch("/orders/1/status?new_status=cancelled")
+    assert client.patch("/orders/1/status?new_status=cancelled").status_code == 200
 
     response = client.get("/orders/1")
 
     assert response.status_code == 200
     assert response.json()["status"] == "cancelled"
     assert response.json()["orderId"] == 1
-    assert response.json()["customerId"] == 600
+    assert response.json()["customerId"] == CUSTOMER_ID
+
 
 def test_delivered_order_remains_retrievable(client, sample_orders):
     sample_orders[0]["status"] = "delivered"
@@ -196,4 +208,4 @@ def test_delivered_order_remains_retrievable(client, sample_orders):
     assert response.status_code == 200
     assert response.json()["status"] == "delivered"
     assert response.json()["orderId"] == 1
-    assert response.json()["customerId"] == 600
+    assert response.json()["customerId"] == CUSTOMER_ID

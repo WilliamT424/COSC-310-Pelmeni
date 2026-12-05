@@ -9,13 +9,13 @@ from app.services.checkout_services import checkout, CheckoutError, CustomerNotF
 from app.schemas.menu import menuItem, MenuItemCreate, MenuItemUpdate
 from app.schemas.restaurant import Restaurant, RestaurantCreate, RestaurantUpdate
 from app.schemas.user import User, UserCreate, UserUpdate
-from app.services.user_services import deactivate_user, get_user, register_new_user, update_user
+from app.services.user_services import deactivate_user, get_user, register_new_user, update_user, DuplicateEmail
 from app.services.auth_services import authenticate_user, create_access_token
 from app.dependencies.dependencies import get_current_user, require_customer_ownership, require_role, require_user_access, require_restaurant_ownership, require_order_access, require_order_management, require_order_status_access, require_customer_history_access
 from app.schemas.auth import LoginRequest, Token
 from app.schemas.cart import Cart, CartItemCreate, CartItemUpdate
 from app.schemas.order import Order, OrdersResponse
-from app.services.cart_services import create_cart, get_customer_cart, add_item_to_cart, update_cart_item, remove_cart_item, clear_cart
+from app.services.cart_services import create_cart, get_customer_cart, add_item_to_cart, update_cart_item, remove_cart_item, clear_cart, RestaurantNotFound
 from fastapi import Depends
 from app.schemas.delivery import Delivery, DeliveryProgress, DriverAssignment
 from app.services import delivery_services
@@ -83,10 +83,14 @@ async def update_user_route(
 ):
     try:
         user = update_user(user_id, updates.model_dump(exclude_unset=True))
+    except DuplicateEmail as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
+
     return user
 
 
@@ -167,14 +171,18 @@ async def get_single_menu_item(restaurant_id: int, menu_id: int, item_id: int):
     status_code=201,
     summary="Create or retrieve a customer's cart",
     description="Creates an empty cart for the customer and restaurant, or returns the existing cart.",
-    responses={404: {"description": "Customer not found or inactive"}},
+    responses={404: {"description": "Customer not found or inactive, or restaurant not found"},
+               422: {"description": "Missing or invalid restaurant_id"}},
 )
 async def create_customer_cart(
     customer_id: int,
-    restaurant_id: int | None = None,
+    restaurant_id: int,
     customer=Depends(require_customer_ownership)
 ):
-    cart = create_cart(customer_id, restaurant_id)
+    try:
+        cart = create_cart(customer_id, restaurant_id)
+    except RestaurantNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
     if cart is None:
         raise HTTPException(status_code=404, detail="Customer not found or inactive")
     return cart
@@ -184,14 +192,17 @@ async def create_customer_cart(
     response_model=Cart,
     summary="Retrieve a customer's cart",
     description="Returns the customer's cart for the specified restaurant, including calculated totals.",
-    responses={404: {"description": "Customer not found or inactive"}},
+    responses={404: {"description": "Customer not found or inactive, or restaurant not found"}},
 )
 async def get_customer_cart_route(
     customer_id: int,
     restaurant_id: int,
     customer=Depends(require_customer_ownership)
 ):
-    cart = get_customer_cart(customer_id, restaurant_id)
+    try:
+        cart = get_customer_cart(customer_id, restaurant_id)
+    except RestaurantNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
     if cart is None:
         raise HTTPException(status_code=404, detail="Customer not found or inactive")
     return cart
@@ -421,9 +432,9 @@ async def update_order_status_route(order_id: int, new_status: str, current_user
     except OSError as error:
         raise HTTPException(status_code=500, detail="Unable to save the order update.") from error
 
-def _run_delivery_operation(operation, order_id: int, current_user: dict, *args):
+def _run_delivery_operation(operation, order_id: int, order: dict, *args):
     try:
-        return operation(order_id, current_user["customerId"], *args)
+        return operation(order_id, order["customerId"], *args)
     except delivery_services.DeliveryNotFound as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except delivery_services.InvalidDeliveryTransition as error:
@@ -431,27 +442,50 @@ def _run_delivery_operation(operation, order_id: int, current_user: dict, *args)
     except OSError as error:
         raise HTTPException(status_code=500, detail="Unable to save the delivery update.") from error
 
+
 @app.post("/orders/{order_id}/delivery", response_model=Delivery, status_code=201, tags=["Delivery"])
-def create_delivery_route(order_id: int, current_user=Depends(require_order_management)):
-    return _run_delivery_operation(delivery_services.create_delivery, order_id, current_user)
+def create_delivery_route(
+    order_id: int,
+    order=Depends(require_order_access),
+    current_user=Depends(require_order_management)
+):
+    return _run_delivery_operation(delivery_services.create_delivery, order_id, order)
+
 
 @app.get("/orders/{order_id}/delivery", response_model=Delivery, tags=["Delivery"])
-def retrieve_delivery_route(order_id: int, order=Depends(require_order_access), current_user=Depends(get_current_user)):
-    return _run_delivery_operation(delivery_services.retrieve_delivery, order_id, current_user)
+def retrieve_delivery_route(
+    order_id: int,
+    order=Depends(require_order_access)
+):
+    return _run_delivery_operation(delivery_services.retrieve_delivery, order_id, order)
+
 
 @app.patch("/orders/{order_id}/delivery/driver", response_model=Delivery, tags=["Delivery"])
-def assign_driver_route(order_id: int, assignment: DriverAssignment, current_user=Depends(require_order_management)):
-    return _run_delivery_operation(delivery_services.assign_driver, order_id, current_user, assignment.driver_id)
+def assign_driver_route(
+    order_id: int,
+    assignment: DriverAssignment,
+    order=Depends(require_order_access),
+    current_user=Depends(require_order_management)
+):
+    return _run_delivery_operation(delivery_services.assign_driver, order_id, order, assignment.driver_id)
 
 
 @app.patch("/orders/{order_id}/delivery/status", response_model=Delivery, tags=["Delivery"])
-def update_delivery_progress_route(order_id: int, progress: DeliveryProgress, current_user=Depends(require_order_management)):
-    return _run_delivery_operation(delivery_services.update_delivery_progress, order_id, current_user, progress.status)
-
+def update_delivery_progress_route(
+    order_id: int,
+    progress: DeliveryProgress,
+    order=Depends(require_order_access),
+    current_user=Depends(require_order_management)
+):
+    return _run_delivery_operation(delivery_services.update_delivery_progress, order_id, order, progress.status)
 
 @app.post("/orders/{order_id}/delivery/complete", response_model=Delivery, tags=["Delivery"])
-def complete_delivery_route(order_id: int, current_user=Depends(require_order_management)):
-    return _run_delivery_operation(delivery_services.complete_delivery, order_id, current_user)
+def complete_delivery_route(
+    order_id: int,
+    order=Depends(require_order_access),
+    current_user=Depends(require_order_management)
+):
+    return _run_delivery_operation(delivery_services.complete_delivery, order_id, order)
 
 @app.get(
     "/reports/revenue-by-restaurant",

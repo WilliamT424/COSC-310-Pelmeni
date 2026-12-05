@@ -103,3 +103,12 @@ Purpose: Implement delivery creation, driver assignment, retrieval, dispatch, an
 Influence: Used Codex to implement the delivery routes, schemas, service, and repository, and to store delivery state within the order record so both statuses can be saved atomically. Codex added a dedicated delivery test file and corrected the pytest import path for discovery outside the repository root.
 Validation: The blocking flake8 check passed. Local pytest on Python 3.12 reported 175 passed and 4 expected failures. The tests exercised the delivery lifecycle, order status synchronization, and access control. After the pytest configuration update, discovery from the parent directory collected 179 tests.
 PR or commit: Pending on feature/delivery-management
+
+Student: William Tang
+Artifact: app/main.py, app/schemas/customer.py, app/schemas/menu.py, app/services/cart_services.py, app/services/customer_services.py, tests/test_validation_regressions.py, tests/test_customer_accounts.py, README.md
+Provenance label: AI-GENERATED
+AI tool: Claude (Claude Code)
+Purpose: Check the project against the workflow sequencing, historical data integrity and failure handling requirements, then fix the problems found and add regression tests.
+Influence: Used Claude to reproduce the bugs and generate the fixes: rejecting null updates, validating customer data before saving, requiring an existing restaurant for carts, returning 409 for duplicate emails, and restricting order status updates to the order's owner. Claude also generated the regression tests, updated the duplicate registration test, and added the README limitation note and historical order data table.
+Validation: Claude ran pytest locally: 336 passed and 4 expected failures. flake8 was not run locally, and the frontend was not tested in a browser.
+PR or commit: commit fd62d5d on bug/workflow-reliability

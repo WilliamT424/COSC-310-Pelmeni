@@ -10,6 +10,10 @@ from app.services.passwords import hash_password
 from app.services.restaurant_owner_services import load_restaurant_owner
 
 
+class DuplicateEmail(Exception):
+    pass
+
+
 _USER_LOADERS = {
     "customer": load_customer,
     "restaurant-owner": load_restaurant_owner,
@@ -45,12 +49,32 @@ def update_user(user_id: int, updates: dict) -> User | None:
         return None
 
     user = dict(users[0])
-    address_changes = {key: value for key, value in updates.items() if key in Address.model_fields}
+
+    if "email" in updates:
+        if any(
+            existing["email"] == updates["email"]
+            and existing["userId"] != user_id
+            for existing in read_all_users_json_file()
+        ):
+            raise DuplicateEmail("An account with this email already exists")
+
+    address_changes = {
+        key: value
+        for key, value in updates.items()
+        if key in Address.model_fields
+    }
+
     if address_changes:
         if user.get("role", "customer") != "customer":
             raise ValueError("Only customers have a delivery address")
         update_delivery_address(user, address_changes)
-    user.update({key: updates[key] for key in ("name", "email") if key in updates})
+
+    user.update({
+        key: updates[key]
+        for key in ("name", "email")
+        if key in updates
+    })
+
     updated = _load_user(user)
     write_user_json_file(user_id, user)
     return updated
