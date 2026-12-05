@@ -77,6 +77,21 @@ Then open:
 
 The frontend talks to the REST API on the same origin. Restaurant, menu, and user data are loaded from the backend.
 
+## Demo Accounts
+
+Sign in at http://127.0.0.1:8000/ui/#/login with one of these seeded accounts. They all use the password `Pelmeni123!`.
+
+| Role | Email | What you can try |
+| --- | --- | --- |
+| Customer | `emily.johnson@gmail.com` | Browse, add to cart, check out, cancel and track orders |
+| Restaurant owner (Zakura) | `owner.zakura@pelmeni.test` | Edit Zakura and its menu, manage its orders and deliveries, view its reports |
+| Restaurant owner (Marani) | `owner.marani@pelmeni.test` | The same for Marani |
+| Admin | `admin@pelmeni.test` | Add and edit any restaurant, manage all orders and deliveries, look up users, view all reports |
+
+To try an order from start to finish, check out as the customer, note the order number on **My Orders**, then sign in as that restaurant's owner and enter the number under **Manage Orders**.
+
+These credentials are public and meant for local demos only.
+
 ## Current Scope
 
 **Restaurant features:** list, search and filter restaurants; view restaurant details, menus and menu items; create and update restaurants; add and update menu items.
@@ -253,7 +268,7 @@ data/carts.json         # active customer carts
 data/orders.json        # order history and checkout snapshots
 ```
 
-The seed data includes 10 customers, restaurant owners `11` and `12` assigned to restaurants `1` and `2`, and admin `13`. Only customers `1`–`5` have password hashes; the other seeded records, including the owners and admin, cannot sign in. Tests use isolated credentials for role-based access.
+The seed data includes 10 customers, restaurant owners `11` and `12` assigned to restaurants `1` and `2`, and admin `13`. All seeded accounts have password hashes; customers `3`, `5`, and `7` are deactivated and cannot sign in. See [Demo Accounts](#demo-accounts) for credentials. Tests use isolated credentials for role-based access.
 
 ## Running tests
 
