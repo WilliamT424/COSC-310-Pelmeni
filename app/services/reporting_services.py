@@ -1,9 +1,9 @@
 from decimal import Decimal
-from app.repositories.order_repository import read_orders_file
+from app.repositories.order_repository import read_orders_file, get_orders_by_restaurant
 
 
-def get_revenue_by_restaurant():
-    orders = read_orders_file()
+def get_revenue_by_restaurant(current_user: dict):
+    orders = get_orders_for_reporting(current_user)
     revenue = {}
     for order in orders:
         if order["status"] != "delivered":
@@ -25,8 +25,8 @@ def get_revenue_by_restaurant():
     )
 
 
-def get_most_ordered_items():
-    orders = read_orders_file()
+def get_most_ordered_items(current_user: dict):
+    orders = get_orders_for_reporting(current_user)
     items = {}
 
     for order in orders:
@@ -58,8 +58,8 @@ def get_most_ordered_items():
     )
 
 
-def get_order_counts_by_status():
-    orders = read_orders_file()
+def get_order_counts_by_status(current_user: dict):
+    orders = get_orders_for_reporting(current_user)
     counts = {}
 
     for order in orders:
@@ -71,3 +71,14 @@ def get_order_counts_by_status():
         counts[status] += 1
 
     return dict(sorted(counts.items()))
+
+def get_orders_for_reporting(current_user: dict):
+    if current_user["role"] == "admin":
+        return read_orders_file()
+
+    if current_user["role"] == "restaurant-owner":
+        return get_orders_by_restaurant(
+            current_user["restaurant_id"]
+        )
+
+    raise PermissionError("Reporting access is not permitted")

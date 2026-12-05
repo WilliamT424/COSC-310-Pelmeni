@@ -1,6 +1,3 @@
-import os
-os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret-key-that-is-at-least-32-bytes-long")
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -22,6 +19,7 @@ SAMPLE_MENUS = [
     }
 ]
 
+
 @pytest.fixture
 def sample_restaurants():
     return [dict(restaurant) for restaurant in SAMPLE_RESTAURANTS]
@@ -30,15 +28,20 @@ def sample_restaurants():
 def sample_menus():
     return [dict(menu) for menu in SAMPLE_MENUS]
 
+
 @pytest.fixture
 def client(monkeypatch, sample_restaurants, sample_menus):
+    #TestClient wired to isolated sample data instead of the committed dataset
     monkeypatch.setattr(restaurant_services, "read_json_file", lambda: sample_restaurants)
     monkeypatch.setattr(menu_repositories, "read_menus_file", lambda: sample_menus)
     with TestClient(app) as test_client:
         yield test_client
 
+
+
 @pytest.fixture(scope="session", autouse=True)
 def real_data_files_untouched():
+    #Fails the run if any test writes to the committed data files
     import hashlib
     from pathlib import Path
 
@@ -48,20 +51,17 @@ def real_data_files_untouched():
     yield
     assert digest() == before, "A test modified a file in data/; tests must use temp copies"
 
-from auth_support import CASEY_EMAIL, MORGAN_EMAIL, bearer, sample_customers, token_for
+from auth_support import CASEY_EMAIL, MORGAN_EMAIL, bearer, sample_users, token_for
 
 @pytest.fixture
 def isolated_users(tmp_path, monkeypatch):
-    import importlib
     import json
 
-    customers_file = tmp_path / "customers.json"
-    customers_file.write_text(json.dumps(sample_customers()))
-    for module_name in ("app.repositories.customer_repositories", "repositories.customer_repositories"):
-        module = importlib.import_module(module_name)
-        for name in ("read_all_customers_json_file", "read_customer_json_file", "write_customer_json_file"):
-            monkeypatch.setattr(getattr(module, name), "__defaults__", (customers_file,))
-    yield customers_file
+    users_file = tmp_path / "users.json"
+    users_file.write_text(json.dumps(sample_users()))
+    from app.repositories import user_repositories
+    monkeypatch.setattr(user_repositories, "USERS_FILE", users_file)
+    yield users_file
 
 @pytest.fixture
 def auth_client(tmp_path, monkeypatch, sample_restaurants, sample_menus, isolated_users):

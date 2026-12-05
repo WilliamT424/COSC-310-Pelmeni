@@ -4,6 +4,7 @@ from copy import deepcopy
 from app.services import reporting_services
 from fastapi.testclient import TestClient
 from app.main import app
+from app.dependencies.dependencies import get_current_user
 
 @pytest.fixture
 def sample_orders():
@@ -91,14 +92,47 @@ def client():
 
 @pytest.fixture
 def mock_orders(monkeypatch, sample_orders):
-    monkeypatch.setattr(
-        reporting_services,
-        "read_orders_file",
-        lambda: sample_orders
+    monkeypatch.setattr(reporting_services, "read_orders_file", lambda: sample_orders)
+
+    monkeypatch.setattr(reporting_services, "get_orders_by_restaurant",
+        lambda restaurant_id: [
+            order for order in sample_orders
+            if order["restaurant_id"] == restaurant_id
+        ]
     )
 
-def test_revenue_by_restaurant(mock_orders):
-    result = reporting_services.get_revenue_by_restaurant()
+@pytest.fixture
+def admin_user():
+    return {
+        "userId": 13,
+        "role": "admin",
+        "status": True
+    }
+
+@pytest.fixture
+def admin_access(admin_user):
+    app.dependency_overrides[get_current_user] = (
+        lambda: admin_user
+    )
+
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(
+            get_current_user, None
+        )
+
+@pytest.fixture
+def restaurant_owner():
+    return {
+        "userId": 11,
+        "role": "restaurant-owner",
+        "restaurant_id": 1,
+        "status": True
+    }
+
+def test_revenue_by_restaurant(mock_orders, admin_user):
+    result = reporting_services.get_revenue_by_restaurant(admin_user)
 
     assert len(result) == 2
     assert result[0]["restaurant_id"] == 1
@@ -222,7 +256,7 @@ def test_revenue_updates_after_order_delivered(mock_orders, sample_orders):
     assert after[0]["restaurant_id"] == 2
     assert after[0]["revenue"] == Decimal("60.00")
 
-def test_revenue_report_endpoint(client, mock_orders):
+def test_revenue_report_endpoint(client, mock_orders, admin_access):
     response = client.get("/reports/revenue-by-restaurant")
 
     assert response.status_code == 200
@@ -254,5 +288,24 @@ def test_order_status_report_endpoint(client, mock_orders):
         "cancelled": 1,
         "pending": 1
     }
+
+def test_owner_revenue_only_own_restaurant(mock_orders, restaurant_owner):
+    result = reporting_services.get_revenue_by_restaurant(restaurant_owner)
+
+    assert len(result) == 1
+    assert result[0]["restaurant_id"] == 1
+    assert result[0]["revenue"] == Decimal("50.00")
+
+def test_owner_items_only_own_restaurant(mock_orders, restaurant_owner):
+    result = reporting_services.get_most_ordered_items(restaurant_owner)
+
+    assert len(result) == 1
+    assert result[0]["restaurant_id"] == 1
+    assert result[0]["quantity_ordered"] == 5
+
+def test_owner_status_counts_only_own_restaurant(mock_orders,restaurant_owner):
+    result = reporting_services.get_order_counts_by_status(restaurant_owner)
+
+    assert result == {"delivered": 2, "cancelled": 1}
 
 

@@ -1,11 +1,11 @@
 from app.repositories.cart_repository import read_carts_file, write_carts_file, generate_cart_id
 from app.services.menu_services import get_menu_item
-from app.services.customer_services import retrieve_customer
+from app.services.user_services import get_user
 
 
 def _is_active_customer(customer_id: int) -> bool:
-    customer = retrieve_customer(customer_id)
-    return customer is not None and bool(customer.status)
+    user = get_user(customer_id)
+    return user is not None and user.role == "customer" and bool(user.status)
 
 
 def _find_cart(carts: list[dict], customer_id: int, restaurant_id: int | None) -> dict | None:
