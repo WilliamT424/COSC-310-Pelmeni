@@ -16,14 +16,14 @@ def _get_delivery(order: dict) -> dict:
     return delivery
 
 
-def _change_delivery(order_id: int, customer_id: int, change) -> dict:
+def _change_delivery(order_id: int, customer_id: int | None, change) -> dict:
     delivery = delivery_repository.change_delivery(order_id, customer_id, change)
     if delivery is None:
         raise DeliveryNotFound("Order not found")
     return delivery
 
 
-def create_delivery(order_id: int, customer_id: int) -> dict:
+def create_delivery(order_id: int, customer_id: int | None) -> dict:
     def create(order):
         if order.get("delivery") is not None:
             raise InvalidDeliveryTransition("Order already has a delivery")
@@ -34,14 +34,14 @@ def create_delivery(order_id: int, customer_id: int) -> dict:
     return _change_delivery(order_id, customer_id, create)
 
 
-def retrieve_delivery(order_id: int, customer_id: int) -> dict:
+def retrieve_delivery(order_id: int, customer_id: int | None) -> dict:
     delivery = delivery_repository.get_delivery(order_id, customer_id)
     if delivery is None:
         raise DeliveryNotFound("Delivery not found")
     return delivery
 
 
-def assign_driver(order_id: int, customer_id: int, driver_id: int) -> dict:
+def assign_driver(order_id: int, customer_id: int | None, driver_id: int) -> dict:
     def assign(order):
         delivery = _get_delivery(order)
         if order["status"] != "ready" or delivery["status"] not in ("pending", "assigned"):
@@ -51,7 +51,7 @@ def assign_driver(order_id: int, customer_id: int, driver_id: int) -> dict:
     return _change_delivery(order_id, customer_id, assign)
 
 
-def update_delivery_progress(order_id: int, customer_id: int, status: str) -> dict:
+def update_delivery_progress(order_id: int, customer_id: int | None, status: str) -> dict:
     if status != "out_for_delivery":
         raise InvalidDeliveryTransition("Unsupported delivery progress status")
 
@@ -65,7 +65,7 @@ def update_delivery_progress(order_id: int, customer_id: int, status: str) -> di
     return _change_delivery(order_id, customer_id, dispatch)
 
 
-def complete_delivery(order_id: int, customer_id: int) -> dict:
+def complete_delivery(order_id: int, customer_id: int | None) -> dict:
     def complete(order):
         delivery = _get_delivery(order)
         if order["status"] == delivery["status"] == "delivered":

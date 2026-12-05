@@ -75,6 +75,7 @@ def test_delivery_routes_hide_other_customers_orders(client, other_customer_head
 
 
 def test_delivery_routes_require_authentication(auth_client):
+    assert auth_client.get("/deliveries").status_code == 401
     path = "/orders/1/delivery"
 
     assert auth_client.get(path).status_code == 401

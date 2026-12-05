@@ -4,7 +4,10 @@ const userTokenKey = "pelmeniUserToken";
 // Small helpers -------------------------------------------------------------
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
-  Object.assign(node, props);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "role" || key.startsWith("aria-")) node.setAttribute(key, value);
+    else node[key] = value;
+  }
   for (const child of children) {
     node.append(child);
   }
@@ -12,17 +15,17 @@ function el(tag, props = {}, ...children) {
 }
 
 async function api(path, options = {}) {
-   const headers = new Headers(options.headers || {});
+  const headers = new Headers(options.headers || {});
 
-   if (PelmeniAuth.isLoggedIn()) {
-     headers.set("Authorization", `Bearer ${PelmeniAuth.getToken()}`);
-   }
+  const token = PelmeniAuth.getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
    const response = await fetch(path, {
      ...options,
      headers
    });
   
   if (!response.ok) {
+    if (response.status === 401 && token && token === PelmeniAuth.getToken()) PelmeniAuth.logout();
     let detail = response.statusText;
     try {
       const body = await response.json();
@@ -90,8 +93,9 @@ async function detailView(id) {
     el("h2", {}, restaurant.name),
     el("p", { className: "muted" },
       `${restaurant.cuisine} · rating ${restaurant.rating} · ${restaurant.deliveryTime} min delivery`),
-    el("p", {}, el("a", { href: `#/restaurant/${id}/edit` }, "Edit restaurant")),
-    el("p", {}, el("a", { href: `#/cart/${id}` }, "View My Cart")),
+    ...(isManager()
+      ? [el("p", {}, el("a", { href: `#/restaurant/${id}/edit` }, "Edit restaurant"))]
+      : [el("p", {}, el("a", { href: `#/cart/${id}` }, "View My Cart"))]),
     el("h3", {}, "Menu"),
     menusBox,
   );
@@ -109,7 +113,8 @@ async function detailView(id) {
       await api(`/restaurants/${id}/menus/${menu.id}/items`, jsonRequest("POST", data));
       detailView(id);
     });
-    menusBox.append(el("h4", {}, menu.name), list, el("details", {}, el("summary", {}, "Add item"), addForm));
+    menusBox.append(el("h4", {}, menu.name), list);
+    if (isManager()) menusBox.append(el("details", {}, el("summary", {}, "Add item"), addForm));
     try {
       // Items come from the dedicated menu-items endpoint
       const items = await api(`/restaurants/${id}/menus/${menu.id}/items`);
@@ -209,12 +214,12 @@ function itemCard(restaurantId, menuId, item) {
     el("div", { className: "muted" }, item.description + (item.available ? "" : " (unavailable)")),
   );
 
-  if (item.available) {
+  if (item.available && !isManager()) {
     const addButton = el("button", { type: "button" }, "Add to Cart");
 
     addButton.addEventListener("click", async () => {
       if (!PelmeniAuth.isLoggedIn()) {
-        location.hash = "#/login";
+        redirectToSignIn();
         return;
       }
 
@@ -240,7 +245,7 @@ function itemCard(restaurantId, menuId, item) {
     await api(`/restaurants/${restaurantId}/menus/${menuId}/items/${item.id}`, jsonRequest("PATCH", data));
     detailView(restaurantId);
   });
-  card.append(el("details", {}, el("summary", {}, "Edit"), editForm));
+  if (isManager()) card.append(el("details", {}, el("summary", {}, "Edit"), editForm));
   return card;
 }
 
@@ -277,7 +282,7 @@ function itemForm(item, onSave) {
 
 async function cartView(restaurantId) {
   if (!PelmeniAuth.isLoggedIn()) {
-    location.hash = "#/login";
+    redirectToSignIn();
     return;
   }
 
@@ -554,16 +559,20 @@ function userRegistrationForm() {
     field("Province", "province", "text", "", { required: true }),
     field("Postal code", "postal_code", "text", "", { required: true }),
     field("Country", "country", "text", "", { required: true }),
-    el("button", { type: "submit" }, "Create account"),
+    submit,
     message,
   );
   form.addEventListener("submit", async e => {
     e.preventDefault();
+    submit.disabled = true;
+    message.textContent = "";
     try {
       const saved = await api("/users", jsonRequest("POST", Object.fromEntries(new FormData(form))));
       if (view.contains(form)) showUserForms("Account created. Sign in to view your profile.", saved.email);
     } catch (err) {
       message.textContent = err.message;
+    } finally {
+      submit.disabled = false;
     }
   });
   return form;
@@ -602,6 +611,7 @@ function editableUserField(userId, label, key, value, type = "text") {
     editor.hidden = true;
     display.hidden = false;
     editButton.hidden = false;
+    editButton.focus();
   });
   editor.addEventListener("submit", async e => {
     e.preventDefault();
@@ -694,6 +704,8 @@ function showUser(user) {
         }
         statusText.className = "error";
         statusText.textContent = err.message;
+      } finally {
+        deactivateButton.disabled = false;
       }
     });
     actions.push(deactivateButton);
@@ -707,155 +719,87 @@ function showUser(user) {
   view.replaceChildren(
     el("h2", {}, `User account #${user.userId}`),
     statusText,
-    el("h3", {}, "Profile"),
     profile,
     el("div", { className: "customer-actions" }, ...actions),
   );
 }
 
-//Authentication
+function redirectToSignIn() {
+  signInDestination = location.hash || "#/";
+  location.hash = "#/login";
+}
 
-
-// Update navigation based on login status
 function updateAuthNavigation() {
   const loggedIn = PelmeniAuth.isLoggedIn();
- 
- 
   document.getElementById("login-link").hidden = loggedIn;
+  document.getElementById("customer-link").hidden = loggedIn;
   document.getElementById("account-link").hidden = !loggedIn;
   document.getElementById("logout-button").hidden = !loggedIn;
- }
- 
- 
- 
- 
- // Display the login page
- function loginView() {
+  document.getElementById("orders-link").hidden = !loggedIn || currentRole !== "customer";
+  document.getElementById("delivery-link").hidden = !loggedIn || currentRole === null;
+  document.getElementById("add-restaurant-link").hidden = !isManager();
+  document.getElementById("reports-link").hidden = !isManager();
+}
+
+function registrationView() {
   if (PelmeniAuth.isLoggedIn()) {
-      location.hash = "#/account";
-      return;
+    location.replace("#/account");
+    return;
   }
- 
- 
-  const container = document.createElement("section");
-  container.className = "auth-card";
- 
- 
-  const title = document.createElement("h2");
-  title.textContent = "Welcome back!";
- 
- 
-  const description = document.createElement("p");
-  description.textContent = "Sign in to your Pelmeni account.";
- 
- 
-  const form = document.createElement("form");
-  form.className = "auth-form";
- 
- 
-  // Email input
-  const emailLabel = document.createElement("label");
-  emailLabel.textContent = "Email";
- 
- 
-  const emailInput = document.createElement("input");
-  emailInput.type = "email";
-  emailInput.name = "email";
-  emailInput.required = true;
-  emailInput.autocomplete = "username";
- 
- 
-  emailLabel.appendChild(emailInput);
- 
- 
-  // Password input
-  const passwordLabel = document.createElement("label");
-  passwordLabel.textContent = "Password";
- 
- 
-  const passwordInput = document.createElement("input");
-  passwordInput.type = "password";
-  passwordInput.name = "password";
-  passwordInput.required = true;
-  passwordInput.autocomplete = "current-password";
- 
- 
-  passwordLabel.appendChild(passwordInput);
- 
- 
-  // Login button
-  const loginButton = document.createElement("button");
-  loginButton.type = "submit";
-  loginButton.textContent = "Login";
- 
- 
-  // Error message
-  const message = document.createElement("p");
-  message.className = "error";
-  message.setAttribute("role", "alert");
- 
- 
-  form.append(
-      emailLabel,
-      passwordLabel,
-      loginButton,
-      message
+  view.replaceChildren(
+    el("h2", {}, "Create an account"),
+    customerRegistrationForm(),
+    el("p", {}, el("a", { href: "#/login" }, "Already have an account? Sign in")),
   );
- 
- 
-  container.append(title, description, form);
- 
- 
-  // Display the login page
-  document.getElementById("view").replaceChildren(container);
- 
- 
-  // Handle login submission
-  form.addEventListener("submit", async (event) => {
-      event.preventDefault();
- 
- 
-      message.textContent = "";
-      loginButton.disabled = true;
-      loginButton.textContent = "Logging in...";
- 
- 
-      try {
-          await PelmeniAuth.login(
-              emailInput.value,
-              passwordInput.value
-          );
- 
- 
-          // Verify token by retrieving the customer
-          await PelmeniAuth.getCurrentUser();
- 
- 
-          updateAuthNavigation();
- 
- 
-          location.hash = "#/account";
- 
- 
-      } catch (error) {
-          message.textContent = error.message;
- 
- 
-      } finally {
-          loginButton.disabled = false;
-          loginButton.textContent = "Login";
-      }
+}
+
+function loginView() {
+  if (PelmeniAuth.isLoggedIn()) {
+    location.replace("#/account");
+    return;
+  }
+
+  const email = registeredEmail;
+  const notice = signInMessage;
+  registeredEmail = "";
+  signInMessage = "";
+  const message = el("p", { className: "error", role: "alert" });
+  const submit = el("button", { type: "submit" }, "Sign in");
+  const form = el("form", { className: "edit" },
+    field("Email", "email", "email", email, { required: true, autocomplete: "username" }),
+    field("Password", "password", "password", "", { required: true, autocomplete: "current-password" }),
+    submit,
+    message,
+  );
+  view.replaceChildren(
+    el("h2", {}, "Sign in"),
+    ...(email || notice ? [el("p", { role: "status" }, notice || "Account created. Sign in to continue.")] : []),
+    form,
+    el("p", {}, el("a", { href: "#/customers" }, "Create an account")),
+  );
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const credentials = new FormData(form);
+    submit.disabled = true;
+    message.textContent = "";
+    try {
+      await PelmeniAuth.login(credentials.get("email"), credentials.get("password"));
+      const destination = signInDestination;
+      signInDestination = "#/account";
+      if (view.contains(form)) location.hash = destination;
+    } catch (err) {
+      message.textContent = err.message;
+    } finally {
+      submit.disabled = false;
+    }
   });
- }
- 
- 
- 
- 
- // Display the customer's information after logging in
- async function accountView() {
+}
+
+async function accountView() {
   if (!PelmeniAuth.isLoggedIn()) {
-      location.hash = "#/login";
-      return;
+    redirectToSignIn();
+    return;
   }
  
  
@@ -952,51 +896,59 @@ function updateAuthNavigation() {
  // Logout
  function logoutUser() {
   PelmeniAuth.logout();
- 
- 
+  signInDestination = "#/account";
+  if (location.hash === "#/") route();
+  else location.hash = "#/";
+});
+window.addEventListener("authchange", () => {
+  currentRole = null;
   updateAuthNavigation();
- 
- 
-  // Return to the restaurant list
-  if (location.hash === "#/") {
-      route();
-  } else {
-      location.hash = "#/";
-  }
- }
- 
- 
- 
- 
- // Connect the logout button
- document.getElementById("logout-button")
-  .addEventListener("click", logoutUser);
- 
- 
- // Set navigation visibility when the application starts
- updateAuthNavigation();
- 
- 
- window.addEventListener("authchange", updateAuthNavigation);
- 
+});
+updateAuthNavigation();
 
 // Router --------------------------------------------------------------------
 async function route() {
-  const parts = location.hash.replace(/^#\//, "").split("/").filter(Boolean);
+  const requestedHash = location.hash;
+  const token = PelmeniAuth.getToken();
+  const parts = requestedHash.replace(/^#\//, "").split("/").filter(Boolean);
+  const managerPage = parts[0] === "new" || parts[0] === "reports" ||
+    (parts[0] === "restaurant" && parts[2] === "edit");
+  const customerPage = parts[0] === "cart" || parts[0] === "orders";
   try {
+    if (token && currentRole === null) {
+      try {
+        const user = await PelmeniAuth.getCurrentUser();
+        if (token !== PelmeniAuth.getToken() || requestedHash !== location.hash) return;
+        currentRole = user.role === "manager" ? "manager" : "customer";
+        updateAuthNavigation();
+      } catch (err) {
+        if (err.status !== 401) throw err;
+        if (requestedHash !== location.hash) return;
+      }
+    }
+    if ((managerPage || customerPage) && !PelmeniAuth.isLoggedIn()) {
+      redirectToSignIn();
+      return;
+    }
+    if ((managerPage && !isManager()) || (customerPage && isManager())) {
+      view.replaceChildren(el("h2", {}, "Access denied"),
+        el("p", { role: "alert" }, managerPage ? "This page requires a manager account." : "This page requires a customer account."));
+      return;
+    }
     if (parts.length === 0) await listView();
     else if (parts[0] === "new") await formView(null);
     else if (parts[0] === "users") await userView();
     else if (parts[0] === "restaurant" && parts[2] === "edit") await formView(parts[1]);
     else if (parts[0] === "restaurant") await detailView(parts[1]);
-    else if (parts[0] === "login") loginView(); //login
+    else if (parts[0] === "login") loginView();
     else if (parts[0] === "account") await accountView();
     else if (parts[0] === "cart") await cartView(parts[1]);
     else if (parts[0] === "orders") await ordersView();
+    else if (parts[0] === "delivery") await deliveryView(parts[1]);
     else if (parts[0] === "reports") await reportsView();
     else view.replaceChildren(el("p", {}, "Page not found."));
   } catch (err) {
-    showError(err);
+    if (requestedHash === location.hash) showError(err);
   }
 }
 

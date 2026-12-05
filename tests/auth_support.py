@@ -66,6 +66,7 @@ def sample_users():
     ]
 
 
+
 NEW_RESTAURANT = {"name": "Auth Cafe", "rating": 4.2, "cuisine": "Fusion", "deliveryTime": 20}
 NEW_ITEM = {"name": "Soda", "description": "Cold", "price": 2.5, "available": True}
 
