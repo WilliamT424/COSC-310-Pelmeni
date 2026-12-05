@@ -121,3 +121,16 @@ def add_item_to_menu(restaurant_id: int, menu_id: int, new_item: MenuItemCreate)
 )
 def update_item_in_menu(restaurant_id: int, menu_id: int, item_id: int, updates: MenuItemUpdate):
     return menu_services.update_menu_item(restaurant_id, menu_id, item_id, updates)
+
+
+@router.delete(
+    "/{restaurant_id}/menus/{menu_id}/items/{item_id}",
+    response_model=MenuItem,
+    summary="Delete a menu item",
+    description="Deletes an item from the given menu.",
+    dependencies=[Depends(require_restaurant_ownership)],
+    responses={404: {"description": "Menu or menu item not found"}},
+)
+def delete_item_from_menu(restaurant_id: int, menu_id: int, item_id: int):
+    return menu_services.delete_menu_item(restaurant_id, menu_id, item_id)
+

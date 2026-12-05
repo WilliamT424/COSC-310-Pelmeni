@@ -52,3 +52,20 @@ def update_item(restaurant_id: int, menu_id: int, item_id: int, changes: dict) -
                 write_menus_file(menus)
                 return item
     return None
+
+
+def delete_item(restaurant_id: int, menu_id: int, item_id: int) -> dict | None:
+    with _store.lock:
+        menus = read_menus_file()
+        menu = _find_menu(menus, restaurant_id, menu_id)
+        if menu is None:
+            return None
+
+        for index, item in enumerate(menu["items"]):
+            if item["id"] == item_id:
+                deleted_item = menu["items"].pop(index)
+                write_menus_file(menus)
+                return deleted_item
+
+    return None
+

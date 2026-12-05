@@ -129,3 +129,21 @@ Purpose: Resolve the merge conflicts between the architecture refactor and the u
 Influence: Used Claude to keep the refactored structure (routers, shared JSON storage, service exceptions) and port users, roles, authorization rules, the delivery queue, per-restaurant reports and the role-based frontend onto it. Claude also adapted the tests, removed the duplicated tests/test_customer_accounts.py and a duplicated test in tests/test_delivery.py, kept tests/test_persistence.py and tests/test_repository.py, and updated the README.
 Validation: Claude ran pytest locally on Python 3.12 (macOS): 436 passed. flake8 on app and tests (max line length 127) was clean. Claude drove 32 UI checks in headless Chrome against temporary data, covering visitor, customer, restaurant-owner and admin workflows, and all passed. Not tested on Windows.
 PR or commit: PR #112
+
+Student(s): Nicki Gadirova
+Artifact: Pull Request descriptions for PR #97 and PR #114
+Label: AI-GENERATED
+AI tool: ChatGPT (GPT-6)
+Purpose: Generate structured pull request descriptions explaining the implemented functionality, user stories, technical changes, testing, and known limitations.
+Influence: AI-generated descriptions were used as a starting point and reviewed to ensure they accurately represented the changes made in each pull request.
+Validation: Reviewed the descriptions against the actual code changes, test results, and project requirements before submitting the pull requests.
+PR or commit: PR #97, PR #114
+
+Student(s): Nicki Gadirova
+Artifact: tests/test_checkout_integration.py, tests/test_delivery.py, tests/test_orders.py, tests/test_authentication.py, tests/test_authorization.py, tests/test_persistence.py, tests/test_critical_workflows.py, and other related test files
+Label: AI-ASSISTED
+AI tool: ChatGPT (GPT-6)
+Purpose: Assist with developing and improving automated tests for persistence failure handling, checkout behavior, order lifecycle, delivery operations, authentication, and role-based authorization.
+Influence: AI suggestions helped identify test scenarios, structure test cases, simulate persistence failures, and verify expected application behavior. The tests were reviewed and adapted to the existing project implementation.
+Validation: Ran the full test suite locally using pytest. The latest run collected 437 tests, all of which passed.
+PR or commit: PR #97, PR #114

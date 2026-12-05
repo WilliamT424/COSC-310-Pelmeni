@@ -40,3 +40,9 @@ def update_menu_item(restaurant_id: int, menu_id: int, item_id: int, updates: Me
     if item is None:
         raise MenuItemNotFound("Menu item not found")
     return item
+
+def delete_menu_item(restaurant_id: int, menu_id: int, item_id: int) -> dict:
+    item = menu_repositories.delete_item(restaurant_id, menu_id, item_id)
+    if item is None:
+        raise MenuItemNotFound("Menu item not found")
+    return item

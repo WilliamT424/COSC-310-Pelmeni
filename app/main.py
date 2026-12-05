@@ -12,5 +12,5 @@ register_error_handlers(app)
 for module in (general, restaurants, auth, users, carts, orders, deliveries, reports):
     app.include_router(module.router)
 
-# Basic frontend, served from the same origin as the API (open http://127.0.0.1:8000/ui/)
+# Basic frontend, served from the same origin as the API
 app.mount("/ui", StaticFiles(directory=Path(__file__).resolve().parent.parent / "frontend", html=True), name="ui")
