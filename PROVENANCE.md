@@ -123,7 +123,7 @@ PR or commit: Not yet committed
 
 Student: William Tang
 Artifact: app/, frontend/, tests/, README.md, .gitignore, PROVENANCE.md (merge of main into fix/architectural-refactoring)
-Provenance label: AI-GENERATED
+Provenance label: AI-ASSISTED
 AI tool: Claude (Claude Code)
 Purpose: Resolve the merge conflicts between the architecture refactor and the user-role features added on main.
 Influence: Used Claude to keep the refactored structure (routers, shared JSON storage, service exceptions) and port users, roles, authorization rules, the delivery queue, per-restaurant reports and the role-based frontend onto it. Claude also adapted the tests, removed the duplicated tests/test_customer_accounts.py and a duplicated test in tests/test_delivery.py, kept tests/test_persistence.py and tests/test_repository.py, and updated the README.
