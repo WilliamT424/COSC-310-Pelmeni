@@ -64,7 +64,8 @@ def set_status(api, order_id, status):
     return api.patch(f"/orders/{order_id}/status", params={"new_status": status})
 
 
-def make_ready(api, order_id):
+def make_ready(api, order_id, manager_headers):
+    api.headers.update(manager_headers)
     for status in ("confirmed", "preparing", "ready"):
         assert set_status(api, order_id, status).status_code == 200
 
@@ -238,8 +239,9 @@ def test_checkout_ignores_a_tampered_cart_price(api, data_files):
 
 # --- Valid and invalid order-state transitions ---
 
-def put_order_in_status(api, data_files, status):
+def put_order_in_status(api, data_files, status, manager_headers):
     order = place_order(api)
+    api.headers.update(manager_headers)
     orders = read(data_files["orders"])
     orders[0]["status"] = status
     data_files["orders"].write_text(json.dumps(orders))
@@ -256,8 +258,8 @@ VALID_TRANSITIONS = [
 
 
 @pytest.mark.parametrize("current, new", VALID_TRANSITIONS)
-def test_valid_transition_is_saved(api, data_files, current, new):
-    order_id = put_order_in_status(api, data_files, current)
+def test_valid_transition_is_saved(api, data_files, manager_headers, current, new):
+    order_id = put_order_in_status(api, data_files, current, manager_headers)
 
     response = set_status(api, order_id, new)
 
@@ -270,17 +272,25 @@ def test_valid_transition_is_saved(api, data_files, current, new):
 INVALID_TRANSITIONS = [
     (current, new)
     for current in ALL_STATUSES
-    for new in ALL_STATUSES + ["unknown"]
+    for new in ALL_STATUSES
     if (current, new) not in VALID_TRANSITIONS
 ]
 
-
 @pytest.mark.parametrize("current, new", INVALID_TRANSITIONS)
-def test_invalid_transition_is_refused_and_changes_nothing(api, data_files, current, new):
-    order_id = put_order_in_status(api, data_files, current)
+def test_invalid_transition_is_refused_and_changes_nothing(api, data_files, manager_headers, current, new):
+    order_id = put_order_in_status(api, data_files, current, manager_headers)
     before = read(data_files["orders"])
 
     assert set_status(api, order_id, new).status_code == 409
+    assert read(data_files["orders"]) == before
+
+def test_unknown_order_status_is_rejected(api, data_files, manager_headers):
+    order_id = put_order_in_status(api, data_files, "pending", manager_headers)
+    before = read(data_files["orders"])
+
+    response = set_status(api, order_id, "unknown")
+
+    assert response.status_code == 422
     assert read(data_files["orders"]) == before
 
 
@@ -305,7 +315,7 @@ def assert_states(data_files, order_status, delivery_status):
 def test_order_and_delivery_stay_consistent_from_checkout_to_completion(api, data_files, manager_headers):
     order = place_order(api)
     path = f"/orders/{order['orderId']}/delivery"
-    make_ready(api, order["orderId"])
+    make_ready(api, order["orderId"], manager_headers)
     assert_states(data_files, "ready", None)
 
     assert api.post(path, headers=manager_headers).status_code == 201
@@ -332,7 +342,7 @@ def test_order_and_delivery_stay_consistent_from_checkout_to_completion(api, dat
 
 @pytest.mark.parametrize("status", [s for s in ALL_STATUSES if s != "ready"])
 def test_delivery_can_only_be_created_for_a_ready_order(api, data_files, manager_headers, status):
-    order_id = put_order_in_status(api, data_files, status)
+    order_id = put_order_in_status(api, data_files, status, manager_headers)
 
     assert api.post(f"/orders/{order_id}/delivery", headers=manager_headers).status_code == 409
     assert "delivery" not in read(data_files["orders"])[0]
@@ -344,7 +354,7 @@ def test_delivery_can_only_be_created_for_a_ready_order(api, data_files, manager
 ])
 def test_delivery_steps_cannot_be_skipped(api, data_files, manager_headers, method, suffix, body):
     order = place_order(api)
-    make_ready(api, order["orderId"])
+    make_ready(api, order["orderId"], manager_headers)
     path = f"/orders/{order['orderId']}/delivery"
     assert api.post(path, headers=manager_headers).status_code == 201
     before = read(data_files["orders"])
@@ -356,7 +366,7 @@ def test_delivery_steps_cannot_be_skipped(api, data_files, manager_headers, meth
 @pytest.mark.parametrize("failing_step", ["dispatch", "complete"])
 def test_failed_delivery_save_leaves_order_and_delivery_in_step(api, data_files, manager_headers, monkeypatch, failing_step):
     order = place_order(api)
-    make_ready(api, order["orderId"])
+    make_ready(api, order["orderId"], manager_headers)
     path = f"/orders/{order['orderId']}/delivery"
     api.post(path, headers=manager_headers)
     api.patch(f"{path}/driver", headers=manager_headers, json={"driver_id": 12})

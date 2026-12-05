@@ -6,7 +6,7 @@ from app.repositories.cart_repository import get_cart
 from app.repositories.order_repository import order_file_lock, read_orders_file, write_orders_file
 from app.schemas.order import Order
 from app.services.cart_services import calculate_cart_totals, clear_cart
-from app.services.customer_services import retrieve_customer
+from app.services.user_services import get_user
 from app.services.menu_services import list_menu_items
 from app.services.restaurant_services import get_restaurant
 
@@ -79,8 +79,8 @@ def _checkout(customer_id: int, restaurant_id: int) -> dict:
     If anything fails before the order is saved the cart is left untouched.
     Raises a CheckoutError subclass when the checkout is refused.
     """
-    customer = retrieve_customer(customer_id)
-    if customer is None or not customer.status:
+    customer = get_user(customer_id)
+    if customer is None or customer.role != "customer" or not customer.status:
         raise CustomerNotFound(f"Customer {customer_id} not found or inactive")
 
     cart = get_cart(customer_id, restaurant_id)
@@ -94,22 +94,21 @@ def _checkout(customer_id: int, restaurant_id: int) -> dict:
     items = _reprice_items(cart)
     totals = calculate_cart_totals({"items": items})  # same calculation the cart uses, on current prices
 
-    with order_file_lock:
-        orders = read_orders_file()
-        order = Order(
-            orderId=max((o["orderId"] for o in orders), default=0) + 1,
-            customerId=customer.customerId,
-            restaurant_id=restaurant["id"],
-            restaurant_name=restaurant["name"],
-            deliveryAddress=customer.deliveryAddress,
-            items=items,
-            subtotal=totals["subtotal"],
-            total=totals["total"],
-            status=ORDER_STATUS_PENDING,
-            created_at=datetime.now(timezone.utc).isoformat(),
-        ).model_dump()
-        orders.append(order)
-        write_orders_file(orders)
+    orders = read_orders_file()
+    order = Order(
+        orderId=max((o["orderId"] for o in orders), default=0) + 1,
+        customerId=customer.userId,
+        restaurant_id=restaurant["id"],
+        restaurant_name=restaurant["name"],
+        deliveryAddress=customer.deliveryAddress,
+        items=items,
+        subtotal=totals["subtotal"],
+        total=totals["total"],
+        status=ORDER_STATUS_PENDING,
+        created_at=datetime.now(timezone.utc).isoformat(),
+    ).model_dump()
+    orders.append(order)
+    write_orders_file(orders)
 
     # Only after the order is safely persisted. The order is already saved, so a failure here must not
     # report checkout as failed (the customer would retry and be charged twice); log it and return the order.

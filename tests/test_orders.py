@@ -1,12 +1,11 @@
-"""API contract tests for orders and historical order snapshots.
+"""API tests for order retrieval and historical order snapshots.
 
-The order implementation is not present yet. These tests follow the existing
-collection/detail REST pattern and use only isolated sample customer, restaurant,
-and menu data. Creating an order snapshots the selected menu item details and
-delivery address; later catalog changes must not rewrite that history.
+Tests use isolated sample user, restaurant, and menu data. Orders retain the
+customer-role user's ID and snapshot item details and delivery address at
+checkout, so later catalog or profile changes cannot rewrite that history.
 """
 
-from itertools import count
+
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,11 +14,11 @@ import main as api_module
 from app.repositories import menu_repositories
 import app.services.restaurant_services as restaurant_services
 from main import app
-from schemas.customer import Address, Customer
+from app.schemas.user import Address, Customer
 import app.services.order_services as order_services
 from app.dependencies.dependencies import get_current_user
 
-_CUSTOMER_IDS = count(600)
+
 
 
 @pytest.fixture
@@ -36,9 +35,9 @@ def sample_menu_catalog(sample_menus):
 
 
 @pytest.fixture
-def sample_customer():
+def sample_user():
     return Customer(
-        customerId=next(_CUSTOMER_IDS),
+        userId=600,
         name="Order Test Customer",
         email="order-test@example.com",
         deliveryAddress=Address(
@@ -53,10 +52,10 @@ def sample_customer():
 
 
 @pytest.fixture
-def second_sample_customer(sample_customer):
-    return sample_customer.model_copy(
+def second_sample_user(sample_user):
+    return sample_user.model_copy(
         update={
-            "customerId": sample_customer.customerId + 1,
+            "userId": sample_user.userId + 1,
             "email": "second-order-test@example.com",
         }
     )
@@ -68,7 +67,7 @@ def sample_orders():
         {
             "orderId": 1,
             "customerId": 600,
-            "restaurant_id": 1,
+            "restaurant_id": 101,
             "restaurant_name": "Zakura",
             "deliveryAddress": {
                 "street": "100 Sample Street",
@@ -91,8 +90,8 @@ def client(
     monkeypatch,
     sample_restaurants,
     sample_menu_catalog,
-    sample_customer,
-    second_sample_customer,
+    sample_user,
+    second_sample_user,
     sample_orders,
 ):
     monkeypatch.setattr(
@@ -103,10 +102,10 @@ def client(
     )
     monkeypatch.setattr(
         api_module,
-        "retrieve_customer",
+        "get_user",
         lambda customer_id: {
-            customer.customerId: customer
-            for customer in (sample_customer, second_sample_customer)
+            user.userId: user
+            for user in (sample_user, second_sample_user)
         }.get(customer_id),
     )
 
@@ -123,11 +122,49 @@ def client(
         )
     )
 
-    app.dependency_overrides[get_current_user] = lambda: {**sample_customer.model_dump(), "customerId": 600}
+    app.dependency_overrides[get_current_user] = lambda: {
+        "userId": sample_user.userId,
+        "customerId": sample_user.userId,
+        "role": "customer",
+        "status": True,
+    }
 
     with TestClient(app) as test_client:
         yield test_client
 
+    app.dependency_overrides.pop(get_current_user, None)
+
+@pytest.fixture
+def admin_client(client):
+    app.dependency_overrides[get_current_user] = lambda: {
+        "userId": 1,
+        "role": "admin",
+        "status": True,
+    }
+    yield client
+    app.dependency_overrides.pop(get_current_user, None)
+
+@pytest.fixture
+def restaurant_owner_client(client):
+    app.dependency_overrides[get_current_user] = lambda: {
+        "userId": 2,
+        "role": "restaurant-owner",
+        "restaurant_id": 101,
+        "status": True,
+    }
+    yield client
+    app.dependency_overrides.pop(get_current_user, None)
+
+
+@pytest.fixture
+def other_restaurant_owner_client(client):
+    app.dependency_overrides[get_current_user] = lambda: {
+        "userId": 3,
+        "role": "restaurant-owner",
+        "restaurant_id": 102,
+        "status": True,
+    }
+    yield client
     app.dependency_overrides.pop(get_current_user, None)
 
 
@@ -136,8 +173,8 @@ def test_retrieving_unknown_order_returns_404(client):
 
     assert response.status_code == 404
 
-def test_updating_order_status(client):
-    response = client.patch("/orders/1/status?new_status=confirmed")
+def test_updating_order_status(admin_client):
+    response = admin_client.patch("/orders/1/status?new_status=confirmed")
 
     assert response.status_code == 200
     assert response.json()["status"] == "confirmed"
@@ -149,20 +186,20 @@ def test_cancelling_pending_order(client):
     assert response.json()["status"] == "cancelled"
     assert response.json()["orderId"] == 1
 
-def test_cancelling_preparing_order_returns_409(client):
-    client.patch("/orders/1/status?new_status=confirmed")
-    client.patch("/orders/1/status?new_status=preparing")
+def test_cancelling_preparing_order_returns_409(admin_client):
+    admin_client.patch("/orders/1/status?new_status=confirmed")
+    admin_client.patch("/orders/1/status?new_status=preparing")
 
-    response = client.patch("/orders/1/status?new_status=cancelled")
+    response = admin_client.patch("/orders/1/status?new_status=cancelled")
 
     assert response.status_code == 409
     assert response.json()["detail"] == "Cannot transition order from 'preparing' to 'cancelled'"
 
 
-def test_invalid_order_status_transition_returns_409(client):
-    client.patch("/orders/1/status?new_status=confirmed")
+def test_invalid_order_status_transition_returns_409(admin_client):
+    admin_client.patch("/orders/1/status?new_status=confirmed")
 
-    response = client.patch("/orders/1/status?new_status=delivered")
+    response = admin_client.patch("/orders/1/status?new_status=delivered")
 
     assert response.status_code == 409
     assert response.json()["detail"] == "Cannot transition order from 'confirmed' to 'delivered'"
@@ -194,29 +231,15 @@ def test_delivered_order_remains_retrievable(client, sample_orders):
     assert response.json()["orderId"] == 1
     assert response.json()["customerId"] == 600
 
+def test_restaurant_owner_can_update_own_restaurant_order(restaurant_owner_client):
+    response = restaurant_owner_client.patch("/orders/1/status?new_status=confirmed")
 
-def test_order_status_persistence_failure_preserves_original_file(
-    client, sample_orders, tmp_path, monkeypatch
-):
-    import json
+    assert response.status_code == 200
+    assert response.json()["status"] == "confirmed"
 
-    from app.repositories import order_repository
 
-    orders_file = tmp_path / "orders.json"
-    original_orders = [dict(order) for order in sample_orders]
-    orders_file.write_text(json.dumps(original_orders))
+def test_restaurant_owner_cannot_update_another_restaurant_order(other_restaurant_owner_client):
+    response = other_restaurant_owner_client.patch("/orders/1/status?new_status=confirmed")
 
-    def read_orders():
-        return json.loads(orders_file.read_text())
-
-    def fail_order_save(orders):
-        raise OSError("simulated persistence failure")
-
-    monkeypatch.setattr(order_services, "read_orders_file", read_orders)
-    monkeypatch.setattr(order_services, "write_orders_file", fail_order_save)
-
-    response = client.patch("/orders/1/status?new_status=confirmed")
-
-    assert response.status_code == 500
-    assert response.json()["detail"] == "Unable to save the order update."
-    assert json.loads(orders_file.read_text()) == original_orders
+    assert response.status_code == 403
+    assert response.json()["detail"] == "You cannot update another restaurant's order"

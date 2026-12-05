@@ -1,10 +1,8 @@
-"""API contract tests for customer carts.
+"""API tests for customer carts backed by user accounts.
 
-The cart implementation is not present yet. These tests define a REST contract
-for it: carts are scoped to a customer, menu item prices come from the backend
-catalog, and the cart response contains ``items``, ``subtotal`` and ``total``.
-The menu fixture provides deterministic data for these tests so they do not
-depend on a production catalog.
+Carts are scoped to an active customer-role user, menu item prices come from
+the backend catalog, and every cart response contains ``items``, ``subtotal``
+and ``total``. Sample menu fixtures keep the tests independent of the catalog.
 """
 
 from decimal import Decimal
@@ -54,7 +52,7 @@ def client(monkeypatch, tmp_path, sample_restaurants, sample_menu_catalog):
     cart_file.write_text("[]")
 
     def fake_customer_ownership(customer_id: int):
-        return {"customerId": customer_id}
+        return {"userId": customer_id, "customerId": customer_id, "role": "customer"}
 
     monkeypatch.setitem(
         app.dependency_overrides,
@@ -70,8 +68,10 @@ def client(monkeypatch, tmp_path, sample_restaurants, sample_menu_catalog):
     )
     monkeypatch.setattr(
         cart_services,
-        "retrieve_customer",
-        lambda customer_id: SimpleNamespace(id=customer_id, status=True),
+        "get_user",
+        lambda user_id: SimpleNamespace(
+            userId=user_id, role="customer", status=True
+        ),
     )
     monkeypatch.setattr(
         cart_services,

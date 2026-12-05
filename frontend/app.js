@@ -1,11 +1,13 @@
 const view = document.getElementById("view");
+const userTokenKey = "pelmeniUserToken";
+
 let signInDestination = "#/account";
 let registeredEmail = "";
 let signInMessage = "";
 let currentRole = null;
 
 function isManager() {
-  return currentRole === "manager";
+  return currentRole === "restaurant-owner" || currentRole === "admin";
 }
 
 // Small helpers -------------------------------------------------------------
@@ -139,8 +141,8 @@ function jsonRequest(method, body) {
 // Cart API functions --------------------------------------------------------
 
 async function getCustomerId() {
-  const customer = await PelmeniAuth.getCurrentUser();
-  return customer.customerId;
+  const user = await PelmeniAuth.getCurrentUser();
+  return user.userId;
 }
 
 async function getCart(restaurantId) {
@@ -541,7 +543,7 @@ function customerRegistrationForm() {
     submit.disabled = true;
     message.textContent = "";
     try {
-      const saved = await api("/customers", jsonRequest("POST", Object.fromEntries(new FormData(form))));
+      const saved = await api("/users", jsonRequest("POST", Object.fromEntries(new FormData(form))));
       if (view.contains(form)) {
         registeredEmail = saved.email;
         location.hash = "#/login";
@@ -555,7 +557,7 @@ function customerRegistrationForm() {
   return form;
 }
 
-function editableCustomerField(customerId, label, key, value, type = "text") {
+function editableUserField(userId, label, key, value, type = "text") {
   const display = el("span", { className: "account-value" }, value || "—");
   const editButton = el("button", {
     type: "button",
@@ -593,7 +595,7 @@ function editableCustomerField(customerId, label, key, value, type = "text") {
   editor.addEventListener("submit", async e => {
     e.preventDefault();
     try {
-      await api(`/customers/${customerId}`, jsonRequest("PATCH", { [key]: input.value }));
+      await api(`/users/${userId}`, jsonRequest("PATCH", { [key]: input.value }));
       if (view.contains(editor)) await route();
     } catch (err) {
       if (err.status === 401 && view.contains(editor)) {
@@ -609,30 +611,45 @@ function editableCustomerField(customerId, label, key, value, type = "text") {
   );
 }
 
-function showCustomer(customer) {
-  const id = customer.customerId;
-  const address = customer.deliveryAddress;
+function showUser(user) {
+  const id = user.userId;
+  const address = user.deliveryAddress;
   const profile = el("section", { className: "account-details" },
-    editableCustomerField(id, "Name", "name", customer.name),
-    editableCustomerField(id, "Email", "email", customer.email, "email"),
-    el("h3", {}, "Delivery address"),
-    editableCustomerField(id, "Street", "street", address.street),
-    editableCustomerField(id, "City", "city", address.city),
-    editableCustomerField(id, "Province", "province", address.province),
-    editableCustomerField(id, "Postal code", "postal_code", address.postal_code),
-    editableCustomerField(id, "Country", "country", address.country),
+    editableUserField(id, "Name", "name", user.name),
+    editableUserField(id, "Email", "email", user.email, "email"),
+    el("div", { className: "account-field" },
+      el("span", { className: "account-label" }, "Role:"),
+      el("span", { className: "account-value" }, user.role),
+    ),
   );
-  const statusText = el("p", { className: customer.status ? "ok" : "muted", role: "status" },
-    customer.status ? "Account active" : "Account deactivated");
+
+  if (user.role === "customer") {
+    profile.append(
+      el("h4", {}, "Delivery address"),
+      editableUserField(id, "Street", "street", address.street),
+      editableUserField(id, "City", "city", address.city),
+      editableUserField(id, "Province", "province", address.province),
+      editableUserField(id, "Postal code", "postal_code", address.postal_code),
+      editableUserField(id, "Country", "country", address.country),
+    );
+  } else if (user.role === "restaurant-owner") {
+    profile.append(el("div", { className: "account-field" },
+      el("span", { className: "account-label" }, "Restaurant:"),
+      el("a", { className: "account-value", href: `#/restaurant/${user.restaurant_id}` }, `#${user.restaurant_id}`),
+    ));
+  }
+
+  const statusText = el("p", { className: user.status ? "ok" : "muted" },
+    user.status ? "Account active" : "Account deactivated");
   const actions = [];
-  if (customer.status) {
+  if (user.status) {
     const deactivateButton = el("button", { type: "button" }, "Deactivate account");
     deactivateButton.addEventListener("click", async () => {
       if (!confirm("Deactivate your account?")) return;
       deactivateButton.disabled = true;
      const token = PelmeniAuth.getToken();
       try {
-        await api(`/customers/${id}/deactivate`, { method: "PATCH" });
+        await api(`/users/${id}/deactivate`, { method: "POST" });
         if (token === PelmeniAuth.getToken()) PelmeniAuth.logout();
         if (view.contains(deactivateButton)) {
           signInMessage = "Your account was deactivated.";
@@ -653,7 +670,6 @@ function showCustomer(customer) {
   }
   view.replaceChildren(
     el("h2", {}, "My Account"),
-    el("p", {}, `Customer ID: ${customer.customerId}`),
     statusText,
     profile,
     el("div", { className: "customer-actions" }, ...actions),
@@ -740,10 +756,11 @@ async function accountView() {
   const message = el("p", { role: "status" }, "Loading your account...");
   view.replaceChildren(el("h2", {}, "My Account"), message);
   try {
-    const { customerId } = await PelmeniAuth.getCurrentUser();
+    const currentUser = await PelmeniAuth.getCurrentUser();
     if (!view.contains(message)) return;
-    const customer = await api(`/customers/${customerId}`);
-    if (view.contains(message)) showCustomer(customer);
+
+    const user = await api(`/users/${currentUser.userId}`);
+    if (view.contains(message)) showUser(user);
   } catch (err) {
     if (!view.contains(message)) return;
     if (err.status === 401) redirectToSignIn();
@@ -776,7 +793,7 @@ async function route() {
       try {
         const user = await PelmeniAuth.getCurrentUser();
         if (token !== PelmeniAuth.getToken() || requestedHash !== location.hash) return;
-        currentRole = user.role === "manager" ? "manager" : "customer";
+        currentRole = user.role;
         updateAuthNavigation();
       } catch (err) {
         if (err.status !== 401) throw err;

@@ -9,15 +9,15 @@ import app.repositories.order_repository as order_repository
 import app.services.checkout_services as checkout_services
 from auth_support import CASEY_EMAIL, CASEY_ID, MORGAN_EMAIL
 
-ACCOUNT = f"/customers/{CASEY_ID}"
-CART = f"{ACCOUNT}/cart"
+ACCOUNT = f"/users/{CASEY_ID}"
+CART = f"/customers/{CASEY_ID}/cart"
 ITEM = "/restaurants/101/menus/1/items/1"
 REGISTRATION = {
     "name": "New Person", "email": "new.person@example.com", "password": "password123",
     "street": "1 Street", "city": "Kelowna", "province": "BC", "postal_code": "V1V 1V1", "country": "Canada",
 }
 ORDER = {
-    "orderId": 1, "customerId": CASEY_ID, "restaurant_id": 101, "restaurant_name": "Test Bistro",
+    "orderId": 1, "customerId": CASEY_ID, "restaurant_id": 202, "restaurant_name": "Test Bistro",
     "deliveryAddress": {
         "street": "1 Test Street", "city": "Kelowna", "province": "BC",
         "postal_code": "V1V 1V1", "country": "Canada",
@@ -72,7 +72,7 @@ def test_cart_requires_an_existing_restaurant(auth_client, customer_headers, dat
 def test_duplicate_email_registration_returns_409(auth_client, isolated_users):
     before = isolated_users.read_text()
 
-    response = auth_client.post("/customers", json={**REGISTRATION, "email": CASEY_EMAIL})
+    response = auth_client.post("/users", json={**REGISTRATION, "email": CASEY_EMAIL})
 
     assert response.status_code == 409
     assert isolated_users.read_text() == before
@@ -112,7 +112,7 @@ def test_retry_after_failed_cart_clear_creates_second_order(auth_client, custome
         raise OSError("simulated persistence failure")
 
     monkeypatch.setattr(checkout_services, "clear_cart", fail_clear)
-    checkout = f"{ACCOUNT}/checkout?restaurant_id=101"
+    checkout = f"/customers/{CASEY_ID}/checkout?restaurant_id=101"
 
     assert auth_client.post(checkout, headers=customer_headers).status_code == 201
     assert auth_client.post(checkout, headers=customer_headers).status_code == 201

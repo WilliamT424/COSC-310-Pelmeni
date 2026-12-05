@@ -1,30 +1,30 @@
 import jwt
 import os
-from app.repositories.customer_repositories import read_all_customers_json_file
+from app.repositories.user_repositories import read_all_users_json_file
 from datetime import datetime, timedelta, timezone
 
 from app.services.passwords import verify_password
 from dotenv import load_dotenv
 
 
-def get_customer_by_email (email: str):
-    users = read_all_customers_json_file() 
+def get_user_by_email(email: str):
+    users = read_all_users_json_file()
 
-    for user in users:  
+    for user in users:
         if user["email"] == email:
-            return user 
-    return None 
+            return user
+    return None
 
 def authenticate_user(email: str, password: str):
-    customer = get_customer_by_email(email)
+    user = get_user_by_email(email)
 
-    if customer is None:
+    if user is None:
         return None
 
-    if customer.get("status") is False:
+    if user.get("status") is False:
         return None
 
-    hashed_password = customer.get("hashed_password")
+    hashed_password = user.get("hashed_password")
 
     if not hashed_password:
         return None
@@ -32,7 +32,7 @@ def authenticate_user(email: str, password: str):
     if not verify_password(password, hashed_password):
         return None
 
-    return customer
+    return user
 
 load_dotenv()
 

@@ -1,3 +1,4 @@
+
 from collections.abc import Callable
 
 from app.repositories import order_repository
@@ -13,7 +14,7 @@ def get_delivery(order_id: int, customer_id: int | None) -> dict | None:
 def change_delivery(
     order_id: int, customer_id: int | None, change: Callable[[dict], dict],
 ) -> dict | None:
-    # Store delivery beside order status so both changes commit in one file replacement.
+    #preserves the existing file-lock and single-file-replacement behavior
     with order_repository.order_file_lock:
         orders = order_repository.read_orders_file()
         for order in orders:
