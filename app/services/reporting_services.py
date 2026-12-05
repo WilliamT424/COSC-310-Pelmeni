@@ -1,9 +1,9 @@
 from decimal import Decimal
-from app.repositories.order_repository import read_orders_file
+from app.repositories import order_repository
 
 
 def get_revenue_by_restaurant():
-    orders = read_orders_file()
+    orders = order_repository.read_orders_file()
     revenue = {}
     for order in orders:
         if order["status"] != "delivered":
@@ -12,7 +12,10 @@ def get_revenue_by_restaurant():
         restaurant_id = order["restaurant_id"]
 
         if restaurant_id not in revenue:
-            revenue[restaurant_id] = {"restaurant_id": restaurant_id, "restaurant_name": order["restaurant_name"], "revenue": Decimal("0.00")
+            revenue[restaurant_id] = {
+                "restaurant_id": restaurant_id,
+                "restaurant_name": order["restaurant_name"],
+                "revenue": Decimal("0.00"),
             }
 
         revenue[restaurant_id]["revenue"] += Decimal(
@@ -21,12 +24,12 @@ def get_revenue_by_restaurant():
 
     return sorted(
         revenue.values(),
-        key=lambda restaurant: ( -restaurant["revenue"],restaurant["restaurant_id"])
+        key=lambda restaurant: (-restaurant["revenue"], restaurant["restaurant_id"])
     )
 
 
 def get_most_ordered_items():
-    orders = read_orders_file()
+    orders = order_repository.read_orders_file()
     items = {}
 
     for order in orders:
@@ -37,12 +40,12 @@ def get_most_ordered_items():
             key = (order["restaurant_id"], item["menu_id"], item["menu_item_id"])
 
             if key not in items:
-                items[key] = {"restaurant_id": order["restaurant_id"], 
+                items[key] = {"restaurant_id": order["restaurant_id"],
                               "menu_id": item["menu_id"],
                               "menu_item_id": item["menu_item_id"],
                               "name": item["name"],
                               "quantity_ordered": 0
-                }
+                              }
 
             items[key]["quantity_ordered"] += item["quantity"]
 
@@ -59,7 +62,7 @@ def get_most_ordered_items():
 
 
 def get_order_counts_by_status():
-    orders = read_orders_file()
+    orders = order_repository.read_orders_file()
     counts = {}
 
     for order in orders:

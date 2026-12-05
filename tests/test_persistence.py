@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 import app.repositories.menu_repositories as menu_repositories
 import app.repositories.restaurant_repositories as restaurant_repositories
 from app.main import app
-from app.schemas.menu import menu as MenuModel
+from app.schemas.menu import Menu
 from app.schemas.restaurant import Restaurant
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -19,7 +19,7 @@ ROOT = DATA_DIR.parent
 
 @pytest.fixture
 def files(tmp_path, monkeypatch):
-    #Temp copies of the real dataset; the repositories are pointed at them
+    # Temp copies of the real dataset; the repositories are pointed at them
     restaurants = tmp_path / "restaurants.json"
     menus = tmp_path / "menus.json"
     shutil.copy(DATA_DIR / "restaurants.json", restaurants)
@@ -34,7 +34,7 @@ def load(path):
 
 
 def new_client():
-    #A fresh client per call: nothing is cached between requests, every read hits the file
+    # A fresh client per call: nothing is cached between requests, every read hits the file
     return TestClient(app)
 
 
@@ -53,7 +53,7 @@ def test_committed_restaurants_are_valid_and_ids_unique():
 
 def test_committed_menus_are_valid_and_consistent():
     restaurant_ids = {r["id"] for r in load(DATA_DIR / "restaurants.json")}
-    menus = [MenuModel(**m) for m in load(DATA_DIR / "menus.json")]
+    menus = [Menu(**m) for m in load(DATA_DIR / "menus.json")]
     assert len({m.id for m in menus}) == len(menus)
     for m in menus:
         assert m.restaurant_id in restaurant_ids
@@ -86,8 +86,8 @@ def test_restaurant_data_survives_a_process_restart(files):
     new_client().post("/restaurants", json=NEW_RESTAURANT)
     code = (
         "import json, sys\n"
-        "from app.repositories.restaurant_repositories import read_json_file\n"
-        "print(json.dumps(read_json_file(sys.argv[1])))"
+        "from app.repositories.restaurant_repositories import read_restaurants_file\n"
+        "print(json.dumps(read_restaurants_file(sys.argv[1])))"
     )
     out = subprocess.run([sys.executable, "-c", code, str(restaurants)], cwd=ROOT,
                          capture_output=True, text=True, check=True).stdout
@@ -174,7 +174,7 @@ def test_menu_item_ids_unique_and_relationships_consistent_after_writes(files):
         new_client().post("/restaurants/1/menus/1/items", json={"name": f"Dish {n}", "price": 1})
     restaurant_ids = {r["id"] for r in load(restaurants)}
     for m in load(menus):
-        MenuModel(**m)
+        Menu(**m)
         assert m["restaurant_id"] in restaurant_ids
         assert len({i["id"] for i in m["items"]}) == len(m["items"])
 

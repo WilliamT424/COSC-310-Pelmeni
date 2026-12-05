@@ -1,7 +1,19 @@
+from enum import StrEnum
+
 from pydantic import BaseModel, Field
 
 from app.schemas.cart import CartItem
 from app.schemas.customer import Address
+
+
+class OrderStatus(StrEnum):
+    PENDING = "pending"
+    CONFIRMED = "confirmed"
+    PREPARING = "preparing"
+    READY = "ready"
+    OUT_FOR_DELIVERY = "out_for_delivery"
+    DELIVERED = "delivered"
+    CANCELLED = "cancelled"
 
 
 class Order(BaseModel):
@@ -19,7 +31,7 @@ class Order(BaseModel):
     items: list[CartItem]
     subtotal: float = Field(ge=0)
     total: float = Field(ge=0)
-    status: str
+    status: OrderStatus
     created_at: str = Field(description="UTC ISO-8601 timestamp of when the order was created")
 
 

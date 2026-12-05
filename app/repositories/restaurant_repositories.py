@@ -1,35 +1,37 @@
-import json
-from pathlib import Path
-from app.repositories.json_storage import atomic_write_json
-from app.schemas.restaurant import Restaurant
+from app.repositories.json_storage import DATA_DIR, JsonStore, next_id
 
-current_dir = Path(__file__).resolve().parent.parent.parent
-RESTAURANTS_FILE = current_dir / "data" / "restaurants.json"
+RESTAURANTS_FILE = DATA_DIR / "restaurants.json"
+_store = JsonStore(indent=4)
 
-def read_json_file(file_path = None):
-    # Resolved at call time so tests can point RESTAURANTS_FILE at a temp copy
-    with open(file_path or RESTAURANTS_FILE, "r") as file:
-        data = json.load(file)
-    return data
 
-def update_json(data, file_path = None):
-    atomic_write_json(data, file_path or RESTAURANTS_FILE, indent=4)
+# File paths are resolved at call time so tests can point RESTAURANTS_FILE at a temp copy
+def read_restaurants_file(file_path=None) -> list[dict]:
+    return _store.read(file_path or RESTAURANTS_FILE)
 
-def update_restaurant(restaurant_id, updated_data):
-    restaurants = read_json_file()
- 
-    for restaurant in restaurants:
-        if restaurant["id"] == restaurant_id:
-            restaurant.update(updated_data)
-            update_json(restaurants)
-            return restaurant
 
+def write_restaurants_file(data, file_path=None):
+    _store.write(data, file_path or RESTAURANTS_FILE)
+
+
+def get_restaurant(restaurant_id: int) -> dict | None:
+    return next((r for r in read_restaurants_file() if r["id"] == restaurant_id), None)
+
+
+def add_restaurant(restaurant_data: dict) -> dict:
+    with _store.lock:
+        restaurants = read_restaurants_file()
+        restaurant = {"id": next_id(restaurants), **restaurant_data}
+        restaurants.append(restaurant)
+        write_restaurants_file(restaurants)
+        return restaurant
+
+
+def update_restaurant(restaurant_id: int, changes: dict) -> dict | None:
+    with _store.lock:
+        restaurants = read_restaurants_file()
+        for restaurant in restaurants:
+            if restaurant["id"] == restaurant_id:
+                restaurant.update(changes)
+                write_restaurants_file(restaurants)
+                return restaurant
     return None
-
-def add_restaurant(new_restaurant: Restaurant):
-        data = read_json_file()
-        data.append(new_restaurant.model_dump())
-        update_json(data)
-
-        return new_restaurant
-

@@ -7,8 +7,8 @@ from auth_support import CASEY_ID
 
 
 @pytest.fixture
-def client(auth_client, isolated_users, tmp_path, monkeypatch):
-    customers = json.loads(isolated_users.read_text())
+def client(auth_client, data_files):
+    customers = json.loads(data_files["customers"].read_text())
     customer = next(customer for customer in customers if customer["customerId"] == CASEY_ID)
     order = {
         "orderId": 1,
@@ -22,10 +22,7 @@ def client(auth_client, isolated_users, tmp_path, monkeypatch):
         "status": "pending",
         "created_at": "2026-11-26T00:00:00+00:00",
     }
-    orders_file = tmp_path / "orders.json"
-    orders_file.write_text(json.dumps([order]))
-    for name in ("read_orders_file", "write_orders_file", "get_order"):
-        monkeypatch.setattr(getattr(order_repository, name), "__defaults__", (orders_file,))
+    data_files["orders"].write_text(json.dumps([order]))
     return auth_client
 
 
@@ -60,14 +57,14 @@ def test_delivery_lifecycle(client, customer_headers):
     assert response.json()["customerId"] == CASEY_ID
 
 
-def test_delivery_routes_hide_other_customers_orders(client, manager_headers):
+def test_delivery_routes_refuse_other_customers_orders(client, manager_headers):
     client.headers.update(manager_headers)
     path = "/orders/1/delivery"
-    assert client.get(path).status_code == 404
-    assert client.post(path).status_code == 404
-    assert client.patch(f"{path}/driver", json={"driver_id": 12}).status_code == 404
-    assert client.patch(f"{path}/status", json={"status": "out_for_delivery"}).status_code == 404
-    assert client.post(f"{path}/complete").status_code == 404
+    assert client.get(path).status_code == 403
+    assert client.post(path).status_code == 403
+    assert client.patch(f"{path}/driver", json={"driver_id": 12}).status_code == 403
+    assert client.patch(f"{path}/status", json={"status": "out_for_delivery"}).status_code == 403
+    assert client.post(f"{path}/complete").status_code == 403
 
 
 def test_delivery_routes_require_authentication(auth_client):
@@ -79,14 +76,14 @@ def test_delivery_routes_require_authentication(auth_client):
     assert auth_client.post(f"{path}/complete").status_code == 401
 
 
-def test_delivery_creation_failure_preserves_order_file(client, customer_headers, tmp_path, monkeypatch):
+def test_delivery_creation_failure_preserves_order_file(client, customer_headers, data_files, monkeypatch):
     client.headers.update(customer_headers)
 
     for status in ("confirmed", "preparing", "ready"):
         response = client.patch(f"/orders/1/status?new_status={status}")
         assert response.status_code == 200
 
-    orders_file = tmp_path / "orders.json"
+    orders_file = data_files["orders"]
     original_orders = json.loads(orders_file.read_text())
 
     def fail_order_save(orders):

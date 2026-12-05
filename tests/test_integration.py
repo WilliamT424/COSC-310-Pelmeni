@@ -14,9 +14,7 @@ from test_critical_workflows import (
     FRIES,
     RESTAURANT_ID,
     add_to_cart,
-    api,
     assert_checkout_refused,
-    data_files,
     edit_item,
     make_ready,
     place_order,
@@ -131,7 +129,7 @@ def test_checkout_can_be_retried_after_a_save_failure(api, data_files, monkeypat
         raise OSError("simulated persistence failure")
 
     with monkeypatch.context() as patch:
-        patch.setattr("app.services.checkout_services.write_orders_file", fail_save)
+        patch.setattr("app.repositories.order_repository.write_orders_file", fail_save)
         assert_checkout_refused(api, data_files, status_code=500)
 
     retry = api.post(CHECKOUT)

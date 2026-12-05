@@ -1,4 +1,6 @@
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
+
+from app.schemas.common import Email, PartialUpdate
 
 
 class Address(BaseModel):
@@ -8,37 +10,27 @@ class Address(BaseModel):
     postal_code: str = Field(min_length=1)
     country: str = Field(min_length=1)
 
+
 class Customer(BaseModel):
+    """A stored customer, without the password hash. Email format is checked on input only."""
     customerId: int
     name: str = Field(min_length=1)
     email: str = Field(min_length=1)
-    deliveryAddress: Address = Field(...)
-    status: bool = Field(...)
+    deliveryAddress: Address
+    status: bool
 
-class CustomerCreate(BaseModel):
 
+class CustomerCreate(Address):
     name: str = Field(min_length=1)
-    email: str = Field(min_length=1)
+    email: Email
     password: str = Field(min_length=8)
-    street: str = Field(min_length=1)
-    city: str = Field(min_length=1)
-    province: str = Field(min_length=1)
-    postal_code: str = Field(min_length=1)
-    country: str = Field(min_length=1)
 
-class CustomerUpdate(BaseModel):
+
+class CustomerUpdate(PartialUpdate):
     name: str | None = Field(default=None, min_length=1)
-    email: str | None = Field(default=None, min_length=1)
+    email: Email | None = None
     street: str | None = Field(default=None, min_length=1)
     city: str | None = Field(default=None, min_length=1)
     province: str | None = Field(default=None, min_length=1)
     postal_code: str | None = Field(default=None, min_length=1)
     country: str | None = Field(default=None, min_length=1)
-
-    @model_validator(mode="after")
-    def provided_fields_must_not_be_null(self):
-        for field in self.model_fields_set:
-            if getattr(self, field) is None:
-                raise ValueError(f"{field} cannot be null")
-        return self
-

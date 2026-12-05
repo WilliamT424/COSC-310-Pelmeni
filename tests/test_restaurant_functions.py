@@ -3,7 +3,7 @@ from pydantic import ValidationError
 
 from app.schemas.restaurant import RestaurantCreate, Restaurant
 import app.repositories.restaurant_repositories as restaurant_repositories
-import services.restaurant_services as restaurant_services
+import app.services.restaurant_services as restaurant_services
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def test_restaurant_create(restaurant_data):
         "deliveryTime": 15
     }
 
-    new_restaurant = restaurant_services.create_restaurant_service(
+    new_restaurant = restaurant_services.create_restaurant(
         RestaurantCreate(**valid_data)
     )
 
@@ -47,7 +47,7 @@ def test_restaurant_create_invalid_data():
 
 
 def test_restaurant_create_auto_increment(restaurant_data):
-    restaurant1 = restaurant_services.create_restaurant_service(
+    restaurant1 = restaurant_services.create_restaurant(
         RestaurantCreate(
             name="Restaurant 1",
             rating=3,
@@ -56,7 +56,7 @@ def test_restaurant_create_auto_increment(restaurant_data):
         )
     )
 
-    restaurant2 = restaurant_services.create_restaurant_service(
+    restaurant2 = restaurant_services.create_restaurant(
         RestaurantCreate(
             name="Restaurant 2",
             rating=4,
@@ -70,7 +70,7 @@ def test_restaurant_create_auto_increment(restaurant_data):
 
 
 def test_restaurant_update(restaurant_data):
-    existing_restaurant = restaurant_services.create_restaurant_service(
+    existing_restaurant = restaurant_services.create_restaurant(
         RestaurantCreate(
             name="Michelin Madness",
             rating=3,
@@ -84,7 +84,7 @@ def test_restaurant_update(restaurant_data):
         "rating": 4
     }
 
-    updated_restaurant = restaurant_services.update_restaurant_service(
+    updated_restaurant = restaurant_services.update_restaurant(
         existing_restaurant.id,
         updates
     )
@@ -94,7 +94,7 @@ def test_restaurant_update(restaurant_data):
 
 
 def test_restaurant_update_invalid_data(restaurant_data):
-    existing_restaurant = restaurant_services.create_restaurant_service(
+    existing_restaurant = restaurant_services.create_restaurant(
         RestaurantCreate(
             name="Parlour",
             rating=2,

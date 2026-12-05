@@ -3,8 +3,8 @@ from decimal import Decimal
 
 import pytest
 
-import app.repositories.cart_repository as cart_repository
 import app.repositories.order_repository as order_repository
+from app.schemas.order import OrderStatus
 from app.services.order_services import ORDER_STATUS_TRANSITIONS
 from auth_support import CASEY_ID
 
@@ -15,27 +15,7 @@ CART_QUERY = f"?restaurant_id={RESTAURANT_ID}"
 CHECKOUT = f"/customers/{CASEY_ID}/checkout{CART_QUERY}"
 BURGER, FRIES = 1, 2  # ids from the sample menu; the burger (9.99) is available, the fries (3.99) are not
 
-ALL_STATUSES = list(ORDER_STATUS_TRANSITIONS)
-# These two are only reachable through the delivery endpoints
-DELIVERY_ONLY = {"out_for_delivery", "delivered"}
-
-
-@pytest.fixture
-def data_files(tmp_path, monkeypatch):
-    carts, orders = tmp_path / "carts.json", tmp_path / "orders.json"
-    carts.write_text("[]")
-    orders.write_text("[]")
-    monkeypatch.setattr(cart_repository, "CARTS_FILE", carts)
-    for name in ("read_orders_file", "write_orders_file", "get_order", "get_orders_by_customer"):
-        monkeypatch.setattr(getattr(order_repository, name), "__defaults__", (orders,))
-    return {"carts": carts, "orders": orders}
-
-
-@pytest.fixture
-def api(auth_client, customer_headers, data_files):
-    """A client signed in as Casey, with empty carts and orders."""
-    auth_client.headers.update(customer_headers)
-    return auth_client
+ALL_STATUSES = [status.value for status in OrderStatus]
 
 
 def read(path):
@@ -266,11 +246,11 @@ def test_valid_transition_is_saved(api, data_files, current, new):
     assert read(data_files["orders"])[0]["status"] == new
 
 
-# Every other pairing, including skips, reversals, repeats, leaving a final state and unknown values
+# Every other pairing, including skips, reversals, repeats and leaving a final state
 INVALID_TRANSITIONS = [
     (current, new)
     for current in ALL_STATUSES
-    for new in ALL_STATUSES + ["unknown"]
+    for new in ALL_STATUSES
     if (current, new) not in VALID_TRANSITIONS
 ]
 
@@ -284,12 +264,17 @@ def test_invalid_transition_is_refused_and_changes_nothing(api, data_files, curr
     assert read(data_files["orders"]) == before
 
 
+def test_unknown_status_is_rejected_as_invalid_input(api, data_files):
+    order_id = put_order_in_status(api, data_files, "pending")
+    before = read(data_files["orders"])
+
+    assert set_status(api, order_id, "unknown").status_code == 422
+    assert read(data_files["orders"]) == before
+
+
 def test_transition_table_matches_the_cases_tested_here():
     through_status_endpoint = {
-        (current, new)
-        for current, allowed in ORDER_STATUS_TRANSITIONS.items()
-        for new in allowed
-        if new not in DELIVERY_ONLY
+        (current, new) for current, allowed in ORDER_STATUS_TRANSITIONS.items() for new in allowed
     }
     assert through_status_endpoint == set(VALID_TRANSITIONS)
 

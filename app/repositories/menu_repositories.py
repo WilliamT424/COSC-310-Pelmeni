@@ -1,24 +1,16 @@
-import json
-from pathlib import Path
-from threading import RLock
+from app.repositories.json_storage import DATA_DIR, JsonStore, next_id
 
-from app.repositories.json_storage import atomic_write_json
-
-current_dir = Path(__file__).resolve().parent.parent.parent
-MENUS_FILE = current_dir / "data" / "menus.json"
-# The item operations also hold this lock across the full read and write.
-_menu_file_lock = RLock()
+MENUS_FILE = DATA_DIR / "menus.json"
+_store = JsonStore()
 
 
-def read_menus_file(file_path=None):
-    # Resolved at call time so tests can point MENUS_FILE at a temp copy
-    with _menu_file_lock, open(file_path or MENUS_FILE, "r") as file:
-        return json.load(file)
+# File paths are resolved at call time so tests can point MENUS_FILE at a temp copy
+def read_menus_file(file_path=None) -> list[dict]:
+    return _store.read(file_path or MENUS_FILE)
 
 
 def write_menus_file(data, file_path=None):
-    with _menu_file_lock:
-        atomic_write_json(data, file_path or MENUS_FILE, indent=2)
+    _store.write(data, file_path or MENUS_FILE)
 
 
 def list_menus(restaurant_id: int) -> list[dict]:
@@ -37,21 +29,19 @@ def get_menu(restaurant_id: int, menu_id: int) -> dict | None:
 
 
 def add_item(restaurant_id: int, menu_id: int, item_data: dict) -> dict | None:
-    with _menu_file_lock:
+    with _store.lock:
         menus = read_menus_file()
         menu = _find_menu(menus, restaurant_id, menu_id)
         if menu is None:
             return None
-        items = menu["items"]
-        next_id = max((item["id"] for item in items), default=0) + 1
-        item = {**item_data, "id": next_id}
-        items.append(item)
+        item = {**item_data, "id": next_id(menu["items"])}
+        menu["items"].append(item)
         write_menus_file(menus)
         return item
 
 
 def update_item(restaurant_id: int, menu_id: int, item_id: int, changes: dict) -> dict | None:
-    with _menu_file_lock:
+    with _store.lock:
         menus = read_menus_file()
         menu = _find_menu(menus, restaurant_id, menu_id)
         if menu is None:

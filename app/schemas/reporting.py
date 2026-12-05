@@ -1,6 +1,7 @@
 from decimal import Decimal
 from pydantic import BaseModel
 
+
 class RestaurantRevenue(BaseModel):
     restaurant_id: int
     restaurant_name: str
